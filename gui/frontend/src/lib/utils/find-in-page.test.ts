@@ -86,6 +86,16 @@ describe('findMatches', () => {
 		expect(findMatches(segs, 'def')).toHaveLength(1);
 	});
 
+	it('띄어쓰기는 가리지 않는다 — 어느 쪽에 있어도 찾는다(BUG-404)', () => {
+		const root = mount('<p>새 알림 함 열기</p><p>알림함</p>');
+		const segs = buildSegments(root);
+		const hits = findMatches(segs, '알림함');
+		expect(hits).toHaveLength(2);
+		expect(segs[hits[0].segment].text.slice(hits[0].start, hits[0].end)).toBe('알림 함');
+		expect(findMatches(segs, '알림 함')).toHaveLength(2);
+		expect(findMatches(segs, '   ')).toEqual([]);
+	});
+
 	it('인라인 마크업을 가로질러서는 찾는다 — 화면에서 이어져 보이니까', () => {
 		const root = mount('<p>퀘스트 <strong>보</strong>드</p>');
 		const segs = buildSegments(root);

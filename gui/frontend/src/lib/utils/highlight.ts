@@ -9,6 +9,8 @@
  * 대신 **조각 배열**을 돌려주고 컴포넌트가 각 조각을 텍스트로 그린다.
  */
 
+import { looseRanges } from './loose-match';
+
 export interface HighlightSegment {
 	text: string;
 	/** 검색어에 걸린 조각인지. */
@@ -69,11 +71,6 @@ export function highlightTerms(text: string, terms: readonly HitTerm[]): Highlig
 	if (!text) return [];
 	if (terms.length === 0) return [{ text, hit: false }];
 
-	const lower = text.toLowerCase();
-	// 일부 문자는 소문자화하면 길이가 달라져(예: 'İ' → 2글자) 인덱스가 어긋난다.
-	// 그런 입력에서는 잘못된 위치를 칠하느니 표시를 포기한다.
-	const lowerOk = lower.length === text.length;
-
 	// 1) 모든 말의 일치 구간 수집.
 	const ranges: Array<[number, number]> = [];
 	for (const term of terms) {
@@ -86,17 +83,8 @@ export function highlightTerms(text: string, terms: readonly HitTerm[]): Highlig
 			}
 			continue;
 		}
-		if (!lowerOk) continue;
-		const t = term.text.toLowerCase();
-		if (!t || t.length !== term.text.length) continue;
-		let from = 0;
-		for (;;) {
-			const at = lower.indexOf(t, from);
-			if (at < 0) break;
-			ranges.push([at, at + t.length]);
-			// 겹치는 일치도 잡는다(`aa` 안의 `a` 두 번).
-			from = at + 1;
-		}
+		// BUG-404: 띄어쓰기는 무시한다(찾기와 같다). 겹치는 일치도 잡는다(`aa` 안의 `a` 두 번) — 아래서 합친다.
+		ranges.push(...looseRanges(text, term.text, true));
 	}
 	if (ranges.length === 0) return [{ text, hit: false }];
 

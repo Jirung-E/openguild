@@ -2,6 +2,7 @@
 // 조합해 계층 구조로 만든다. 순수 함수 — tree 모드/explorer 모드 둘 다 사용.
 
 import type { Book, LibraryFolder } from '$lib/api/library';
+import { looseIncludes } from './loose-match';
 
 export interface FolderNode {
 	path: string;
@@ -113,8 +114,9 @@ export function searchBooks(books: Book[], query: string, attachIds?: Set<string
 	const bodyOnlyHits: Book[] = [];
 	for (const b of books) {
 		// BUG-398: 번호(BOOK-004)도 찾는다 — 제목에 맞은 것과 같은 무리(앞쪽).
-		const titleHit = b.title.toLowerCase().includes(q) || b.book_id.toLowerCase().includes(q);
-		const bodyHit = !titleHit && b.body.toLowerCase().includes(q);
+		// BUG-404: 띄어쓰기는 무시한다.
+		const titleHit = looseIncludes(b.title, q) || looseIncludes(b.book_id, q);
+		const bodyHit = !titleHit && looseIncludes(b.body, q);
 		const attachHit = !titleHit && !bodyHit && (attachIds?.has(b.book_id) ?? false);
 		if (titleHit) titleHits.push(b);
 		else if (bodyHit || attachHit) bodyOnlyHits.push(b);
@@ -153,7 +155,7 @@ export function searchLibrary(
 	const inScopeDescendant = (path: string) => path !== scope && inScope(path);
 
 	const folders = [...tree.nodeMap.values()]
-		.filter((n) => inScopeDescendant(n.path) && n.name.toLowerCase().includes(q))
+		.filter((n) => inScopeDescendant(n.path) && looseIncludes(n.name, q))
 		.sort((a, b) => a.path.localeCompare(b.path));
 
 	const books_ = searchBooks(

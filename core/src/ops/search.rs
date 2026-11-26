@@ -107,31 +107,15 @@ impl DocText {
 /// 매치 지점 주변을 잘라 발췌를 만든다. **char 단위로 자른다** — 바이트로
 /// 자르면 한글이 깨진다.
 ///
-/// BUG-249: 예전엔 `text.to_lowercase()` 에서 찾은 바이트 위치를 **원문에
-/// 그대로** 썼다(`text[..byte_pos]`). `to_lowercase()` 는 바이트 길이를 바꿀 수
-/// 있어서 — `İ`(U+0130) 는 2바이트인데 소문자 `i̇` 는 3바이트다 — 그런 문자가
-/// 앞에 하나만 있어도 이후 인덱스가 전부 밀리고, 밀린 위치가 한글 중간이면
-/// 그 자리에서 패닉했다(서버는 연결이 끊기고 CLI 는 죽는다).
-///
-/// 그래서 소문자화하면서 **소문자 char 인덱스 → 원문 char 인덱스** 대응표를
-/// 함께 만든다. `char::to_lowercase()` 가 한 글자를 여러 글자로 펼칠 수 있어
-/// 1:1 이 아니므로 매핑이 필요하다.
-fn excerpt_around(text: &str, needle_lower: &str, width: usize) -> String {
+/// BUG-249: 소문자화로 길이가 바뀌는 글자(`İ`)가 앞에 있어도 위치가 밀리지 않게, 찾기는 원문 글자 위치를
+/// 돌려주는 [`crate::loose::find_char`] 가 한다(BUG-404 부터 띄어쓰기도 무시한다).
+fn excerpt_around(text: &str, needle: &str, width: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
-    let mut lower = String::with_capacity(text.len());
-    // lower 의 char 순서대로, 그 글자가 원문 몇 번째 char 에서 나왔는지.
-    let mut origin: Vec<usize> = Vec::with_capacity(chars.len());
-    for (i, ch) in chars.iter().enumerate() {
-        for lc in ch.to_lowercase() {
-            lower.push(lc);
-            origin.push(i);
-        }
-    }
-    let byte_pos = lower.find(needle_lower).unwrap_or(0);
-    // byte_pos 는 lower 안의 char 경계다 — lower 로 세야 안전하다.
-    let lower_char_pos = lower[..byte_pos].chars().count();
-    let char_pos = origin.get(lower_char_pos).copied().unwrap_or(0);
-    excerpt_at(&chars, char_pos, width)
+    excerpt_at(
+        &chars,
+        crate::loose::find_char(text, needle).unwrap_or(0),
+        width,
+    )
 }
 
 /// `char_pos`(글자 단위) 주변 발췌.
@@ -173,12 +157,13 @@ impl Token {
                     ))
                 });
         }
-        Ok(Token::Text(raw.to_lowercase()))
+        Ok(Token::Text(raw.to_string()))
     }
 
     fn is_in(&self, text: &str) -> bool {
         match self {
-            Token::Text(t) => text.to_lowercase().contains(t.as_str()),
+            // BUG-404: 띄어쓰기는 무시한다 — "알림함" 으로 "알림 함" 을 찾는다.
+            Token::Text(t) => crate::loose::contains(text, t),
             Token::Re(r) => r.is_match(text),
         }
     }
@@ -515,6 +500,77 @@ mod tests {
             .await
             .unwrap();
         assert!(missing.is_empty(), "한 토큰이라도 없으면 매치 아님");
+    }
+
+    /// BUG-404: 띄어쓰기는 무시한다 — 강화 검색 · 퀘스트 목록 검색 · 댓글 검색 · 쿼리 문법 모두.
+    #[tokio::test]
+    async fn spaces_do_not_matter() {
+        let (_d, store) = setup("loose").await;
+        let id = make_quest(&store, "알림 함 열기", "다크 테마로 바꾼다").await;
+        crate::ops::comments::add_comment_entry(
+            &store,
+            &id,
+            "tester".into(),
+            "코끼리 열차".into(),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+
+        for q in ["알림함", "다크테마", "코끼리열차", "알 림 함"] {
+            let hits = search(&store, q, &SearchField::defaults(), None)
+                .await
+                .unwrap();
+            assert_eq!(hits.len(), 1, "{q}");
+        }
+        let hits = search(&store, "다크테마", &SearchField::defaults(), None)
+            .await
+            .unwrap();
+        assert!(hits[0].excerpt.contains("다크 테마"), "{}", hits[0].excerpt);
+
+        let listed = |search: &str, comments: bool| {
+            let pool = store.index_pool.clone();
+            let q = crate::models::ListQuery {
+                search: Some(search.into()),
+                search_comments: comments,
+                ..Default::default()
+            };
+            async move {
+                crate::services::quests::list(&pool, &q)
+                    .await
+                    .unwrap()
+                    .len()
+            }
+        };
+        assert_eq!(listed("알림함", false).await, 1);
+        assert_eq!(listed("다크테마", false).await, 1);
+        assert_eq!(listed("코끼리열차", true).await, 1);
+        assert_eq!(listed("알림카드", false).await, 0);
+
+        let grep = |g: &'static str, query: Option<&'static str>| {
+            let pool = store.index_pool.clone();
+            async move {
+                crate::services::comments::search_global(
+                    &pool,
+                    crate::services::comments::GlobalCommentsFilter {
+                        author: None,
+                        since: None,
+                        until: None,
+                        grep: if g.is_empty() { None } else { Some(g) },
+                        discussion: false,
+                        unresolved: false,
+                        query,
+                    },
+                )
+                .await
+                .unwrap()
+                .len()
+            }
+        };
+        assert_eq!(grep("코끼리열차", None).await, 1);
+        assert_eq!(grep("", Some("코끼리열차")).await, 1);
+        assert_eq!(grep("", Some("\"코끼리 열\"")).await, 1);
     }
 
     /// REQ-040: `/정규식/` 토막 — 대소문자 무시, 발췌는 맞은 곳 주변, 틀린 정규식은 오류.

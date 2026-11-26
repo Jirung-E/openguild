@@ -20,6 +20,7 @@ pub mod highlight_text;
 pub mod incremental;
 pub mod locale;
 pub mod lock;
+pub mod loose;
 pub mod maintenance;
 pub mod merge;
 pub mod migrate;

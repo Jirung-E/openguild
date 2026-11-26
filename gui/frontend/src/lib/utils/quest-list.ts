@@ -1,4 +1,5 @@
 import type { Quest } from '$lib/types';
+import { squeeze } from './loose-match';
 
 export interface QuestNode extends Quest {
 	children: QuestNode[];
@@ -134,11 +135,12 @@ export function filterQuests(
 			}
 		}
 		if (tokens.length > 0) {
-			const title = q.title.toLowerCase();
-			const desc = titleOnly ? '' : (q.description ?? '').toLowerCase();
+			// BUG-404: 띄어쓰기는 무시한다 — 토막은 이미 띄어쓰기가 없고, 글도 띄어쓰기를 빼고 맞춘다.
+			const title = squeeze(q.title);
+			const desc = titleOnly ? '' : squeeze(q.description ?? '');
 			const slug = q.quest_id.toLowerCase();
-			// DEV-068: 검색에 tag 도 포함.
-			const tagText = (q.tags ?? []).join(' ').toLowerCase();
+			// DEV-068: 검색에 tag 도 포함(태그끼리는 붙지 않게 사이를 둔다).
+			const tagText = (q.tags ?? []).map(squeeze).join('\u0000');
 			for (const t of tokens) {
 				if (!title.includes(t) && !desc.includes(t) && !slug.includes(t) && !tagText.includes(t)) {
 					return false;

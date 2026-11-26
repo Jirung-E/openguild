@@ -1410,9 +1410,13 @@ fn text_cond(cols: &[&str], v: &Val, default: Match) -> (String, Vec<Bind>) {
             Val::Exact(s) => (format!("LOWER({col}) = LOWER(?)"), Bind::Text(s.clone())),
             Val::Bare(s) | Val::Quoted(s) => match default {
                 Match::Exact => (format!("LOWER({col}) = LOWER(?)"), Bind::Text(s.clone())),
+                // BUG-404: 부분일치는 띄어쓰기를 무시한다 — 칸과 값 모두 띄어쓰기를 빼고 맞춘다.
                 Match::Partial => (
-                    format!("LOWER({col}) LIKE LOWER(?) ESCAPE '\\'"),
-                    Bind::Text(format!("%{}%", like_escape(s))),
+                    format!(
+                        "{} LIKE LOWER(?) ESCAPE '\\'",
+                        crate::loose::sql(&format!("LOWER({col})"))
+                    ),
+                    Bind::Text(format!("%{}%", like_escape(&crate::loose::strip_gaps(s)))),
                 ),
             },
         };

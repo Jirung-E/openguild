@@ -9,6 +9,8 @@
 // 것까지만 한다. 스크롤·강조·단축키는 `FindBar.svelte` 의 몫이다. 그래야
 // 실제 화면 없이 테스트할 수 있다.
 
+import { looseRanges } from './loose-match';
+
 /** 한 덩어리의 텍스트와, 그것이 어느 텍스트 노드에서 왔는지. */
 export interface Segment {
 	text: string;
@@ -150,23 +152,17 @@ export function buildSegments(root: Node): Segment[] {
 }
 
 /**
- * 세그먼트들에서 `query` 를 찾는다. 대소문자는 구분하지 않는다.
+ * 세그먼트들에서 `query` 를 찾는다. 대소문자와 띄어쓰기는 가리지 않는다(BUG-404 — "알림함" 으로
+ * "알림 함" 도, 거꾸로도 찾는다).
  *
  * 겹치는 일치는 만들지 않는다 — "aa" 를 "aaa" 에서 찾으면 1개다(0-2). 두 개로
  * 세면 다음/이전이 같은 자리를 맴돈다.
  */
 export function findMatches(segments: Segment[], query: string): Match[] {
-	const q = query.toLowerCase();
-	if (q.length === 0) return [];
 	const out: Match[] = [];
 	for (let s = 0; s < segments.length; s++) {
-		const hay = segments[s].text.toLowerCase();
-		let from = 0;
-		for (;;) {
-			const i = hay.indexOf(q, from);
-			if (i < 0) break;
-			out.push({ segment: s, start: i, end: i + q.length });
-			from = i + q.length;
+		for (const [start, end] of looseRanges(segments[s].text, query)) {
+			out.push({ segment: s, start, end });
 		}
 	}
 	return out;

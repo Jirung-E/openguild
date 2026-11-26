@@ -8,6 +8,7 @@
  * 규칙엔 댓글도 첨부도 없어서 대상은 slug / 태그 / 본문 셋뿐이다.
  */
 import type { RuleEntry } from '$lib/api/rules';
+import { looseIncludes, looseRanges } from './loose-match';
 
 export type RuleMatchField = 'slug' | 'tag' | 'body';
 
@@ -63,11 +64,12 @@ export function filterRules(
 			continue;
 		}
 		const matchedIn: RuleMatchField[] = [];
-		if (entry.slug.toLowerCase().includes(q)) matchedIn.push('slug');
-		if (eTags.some((t) => t.toLowerCase().includes(q))) matchedIn.push('tag');
+		// BUG-404: 띄어쓰기는 무시한다.
+		if (looseIncludes(entry.slug, q)) matchedIn.push('slug');
+		if (eTags.some((t) => looseIncludes(t, q))) matchedIn.push('tag');
 		let excerpt = '';
 		const body = (entry.content ?? '').replace(/\s+/g, ' ');
-		const at = body.toLowerCase().indexOf(q);
+		const at = looseRanges(body, q)[0]?.[0] ?? -1;
 		if (at >= 0) {
 			matchedIn.push('body');
 			// 앞의 정규화와 같은 문자열에서 찾은 인덱스라 그대로 쓴다.

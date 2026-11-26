@@ -211,16 +211,26 @@ pub async fn list_with_attachment_matches(
     // REQ-010: 검색 대상을 넓히는 옵션. 목록은 페이지네이션/정렬이 걸려 있어
     // ops::search 처럼 "전부 메모리에 올려 필터" 할 수 없다 — EXISTS 서브쿼리로
     // SQL 안에서 건다. 토큰마다 OR 로 덧붙으므로 AND 시맨틱은 그대로다.
-    const COMMENT_EXPR: &str = "EXISTS (SELECT 1 FROM quest_comments qc          WHERE qc.quest_id = q.id AND LOWER(qc.body) LIKE LOWER(?))";
+    // BUG-404: 제목 · 본문 · 댓글은 띄어쓰기를 무시한다(칸에서 띄어쓰기를 지우고 맞춘다 — `crate::loose`).
+    let loose_like = |col: &str| {
+        format!(
+            "{} LIKE LOWER(?)",
+            crate::loose::sql(&format!("LOWER({col})"))
+        )
+    };
+    let comment_expr = format!(
+        "EXISTS (SELECT 1 FROM quest_comments qc WHERE qc.quest_id = q.id AND {})",
+        loose_like("qc.body")
+    );
     for (i, _) in search_tokens.iter().enumerate() {
         let mut alts: Vec<String> = Vec::new();
-        alts.push("LOWER(q.title) LIKE LOWER(?)".to_string());
+        alts.push(loose_like("q.title"));
         if !query.title_only {
-            alts.push("LOWER(COALESCE(q.description, '')) LIKE LOWER(?)".to_string());
+            alts.push(loose_like("COALESCE(q.description, '')"));
         }
         alts.push(SLUG_EXPR.to_string());
         if query.search_comments {
-            alts.push(COMMENT_EXPR.to_string());
+            alts.push(comment_expr.clone());
         }
         // 첨부 이름 매치는 slug 목록으로 들어온다. 빈 목록이면 절을 아예 만들지
         // 않는다 — `IN ()` 은 SQLite 에서 문법 오류다.

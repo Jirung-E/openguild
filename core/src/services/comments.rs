@@ -77,11 +77,13 @@ pub async fn search_global(
         binds.push(crate::time::normalize_filter_ts(until));
     }
     if let Some(grep) = filter.grep {
-        push_both(
-            "LOWER(c.body) LIKE '%' || LOWER(?) || '%'",
-            "LOWER(c.body) LIKE '%' || LOWER(?) || '%'",
+        // BUG-404: 띄어쓰기는 무시한다.
+        let cond = format!(
+            "{} LIKE '%' || LOWER(?) || '%'",
+            crate::loose::sql("LOWER(c.body)")
         );
-        binds.push(grep.to_string());
+        push_both(&cond, &cond);
+        binds.push(crate::loose::strip_gaps(grep));
     }
     if filter.discussion {
         push_both("c.discussion = 1", "0 = 1");
