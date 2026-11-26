@@ -32,8 +32,20 @@
 		/** 이보다 커지지 않는다(rem). 0 이면 화면 높이의 90%. */
 		max = 0,
 		/** 화살표 한 번에 움직이는 크기(rem). */
-		step = 1.5
-	}: { target?: HTMLElement; min?: number; max?: number; step?: number } = $props();
+		step = 1.5,
+		/**
+		 * 어느 쪽 손잡이인가. `top` 은 입력칸 **위**에 두는 두 번째 손잡이로, 위로 끌면 커진다. 댓글 · 메모
+		 * 입력란(팝업이 될 수 있는 곳)에서 **팝업이 아닐 때만** 보인다 — 팝업일 때는 아래 손잡이가 이미 위로
+		 * 올라가 하나면 된다(admin: "팝업일 때는 지금처럼 위에만, 아닐 때는 위아래 둘 다").
+		 */
+		edge = 'bottom'
+	}: {
+		target?: HTMLElement;
+		min?: number;
+		max?: number;
+		step?: number;
+		edge?: 'top' | 'bottom';
+	} = $props();
 
 	/** 지금 1rem 이 몇 px 인가 — UI 크기를 바꾸면 이 값이 바뀐다. */
 	function rem(): number {
@@ -53,6 +65,10 @@
 	 */
 	const dock = getContext<ComposeDockContext | undefined>(COMPOSE_DOCK);
 	const atTop = $derived(dock?.docked() ?? false);
+	/** 위쪽 두 번째 손잡이는 댓글 · 메모 입력란에서 팝업이 아닐 때만. */
+	const shown = $derived(edge === 'bottom' || (dock !== undefined && !atTop));
+	/** 위로 끌수록 커지나 — 위에 있는 손잡이면(팝업에서 올라간 것이든, 처음부터 위인 것이든). */
+	const upward = $derived(edge === 'top' || atTop);
 
 	/** 위아래로 남길 틈(rem). 2px 어치다. */
 	const SNUG = 0.125;
@@ -82,6 +98,12 @@
 			return;
 		}
 		const gap = parseFloat(ps.rowGap) || 0;
+		if (edge === 'top') {
+			// 입력칸 바로 위 — 위에 다른 것(이름표 줄)이 있으면 그 사이 줄 간격을 뺀다.
+			el.style.marginTop = `${want - (el.previousElementSibling ? gap : 0)}px`;
+			el.style.marginBottom = `${want - gap}px`;
+			return;
+		}
 		if (atTop) {
 			// 위로 올라가면(`order`) **맨 앞**이 된다 — 위에는 줄 간격이 없다. 그런데도 빼면
 			// 그만큼 위로 파고들어 머리줄(버튼)에 닿는다. 아래쪽에만 줄 간격이 있다.
@@ -159,7 +181,7 @@
 		lastY = e.clientY;
 		// 위쪽 손잡이는 올릴수록 커진다. 한계에 걸리면 그 값에서 다시 시작한다 — 넘친 만큼 쌓아 두면 되돌릴 때
 		// 한참 끌어야 줄기 시작한다.
-		curH = limit(curH + (atTop ? -dy : dy));
+		curH = limit(curH + (upward ? -dy : dy));
 		apply(curH);
 	}
 
@@ -175,25 +197,27 @@
 		if (!d) return;
 		e.preventDefault();
 		// 손잡이가 위에 있으면 ↑ 가 키우는 쪽이다 — 손잡이가 가는 방향과 같다.
-		apply(target.getBoundingClientRect().height + (atTop ? -d : d) * rem());
+		apply(target.getBoundingClientRect().height + (upward ? -d : d) * rem());
 	}
 </script>
 
-<button
-	bind:this={root}
-	class="size-grip"
-	class:dragging
-	type="button"
-	aria-label={t('common.resizeBox', $locale)}
-	title={t('common.resizeBox', $locale)}
-	onpointerdown={down}
-	onpointermove={move}
-	onpointerup={up}
-	onpointercancel={up}
-	onkeydown={key}
->
-	<span class="grip-bar"></span>
-</button>
+{#if shown}
+	<button
+		bind:this={root}
+		class="size-grip"
+		class:dragging
+		type="button"
+		aria-label={t('common.resizeBox', $locale)}
+		title={t('common.resizeBox', $locale)}
+		onpointerdown={down}
+		onpointermove={move}
+		onpointerup={up}
+		onpointercancel={up}
+		onkeydown={key}
+	>
+		<span class="grip-bar"></span>
+	</button>
+{/if}
 
 <style>
 	.size-grip {

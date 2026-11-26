@@ -208,6 +208,31 @@ describe('BUG-318 크기 손잡이', () => {
 		expect(el.style.height).toBe('300px');
 	});
 
+	// admin: 댓글 · 메모 입력란은 팝업이 아닐 때 위아래 둘 다, 팝업일 때는 위에 하나.
+	it('위쪽 두 번째 손잡이는 팝업이 아닐 때만 보이고, 올릴수록 커진다', async () => {
+		const el = targetEl(200);
+		render(SizeGrip, {
+			props: { target: el, edge: 'top' },
+			context: new Map([[COMPOSE_DOCK, { docked: () => false }]])
+		});
+		await tick();
+		drag(-100);
+		expect(el.style.height).toBe('300px');
+	});
+
+	it('위쪽 두 번째 손잡이는 팝업이거나 댓글 · 메모 입력란이 아니면 안 보인다', async () => {
+		render(SizeGrip, {
+			props: { target: targetEl(200), edge: 'top' },
+			context: new Map([[COMPOSE_DOCK, { docked: () => true }]])
+		});
+		await tick();
+		expect(grip()).toBeNull();
+		document.body.innerHTML = '';
+		render(SizeGrip, { props: { target: targetEl(200), edge: 'top' } });
+		await tick();
+		expect(grip()).toBeNull();
+	});
+
 	// 아직 안 그려진 편집기에 붙을 수 있다 — 그때 터져서는 안 된다.
 	it('대상이 없어도 안 터진다', async () => {
 		render(SizeGrip, { props: {} });
