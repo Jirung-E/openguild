@@ -567,6 +567,9 @@ input[type='checkbox']:disabled {
 :root {
 	--theme-fade: 200ms;
 }
+/* `:root` 자신도 — 페이지 바탕(`html` 의 --bg)이 여기 걸려 있다. 빠지면 바탕만 한 번에 바뀌고 테두리 · 글자는 뒤따라와
+   테두리가 늦게 바뀌는 것처럼 보였다(BUG-405). */
+:root.theme-switching,
 :root.theme-switching *,
 :root.theme-switching *::before,
 :root.theme-switching *::after {
@@ -587,6 +590,7 @@ input[type='checkbox']:disabled {
 		--dur-mid: 0s;
 		--dur-slow: 0s;
 	}
+	:root.theme-switching,
 	:root.theme-switching *,
 	:root.theme-switching *::before,
 	:root.theme-switching *::after {
