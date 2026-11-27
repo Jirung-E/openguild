@@ -78,12 +78,14 @@ describe('listenPluginNotices', () => {
 		expect(get(inboxItems)).toHaveLength(0);
 	});
 
-	// DEV-381: 실패를 토스트로 띄우면 시끄럽다 — 알림함만 다시 읽어 종이 빨개진다.
-	it('플러그인 실패는 토스트 없이 알림함을 다시 읽는다', async () => {
+	// BUG-407: 실패도 카드로 띄운다(알림함에는 코어가 이미 적었다) — 그리고 알림함을 다시 읽어 종이 빨개진다.
+	it('플러그인 실패는 실패 카드로 뜨고 알림함을 다시 읽는다', async () => {
 		inboxApi.get.mockClear();
 		await listenPluginNotices();
 		emit({ text: "플러그인 'p' 실패" }, 'plugin-problem');
-		expect(toasts()).toHaveLength(0);
+		expect(toasts().map((t) => [t.message, t.variant, t.problem, t.inboxKey])).toEqual([
+			["플러그인 'p' 실패", 'error', true, undefined]
+		]);
 		expect(inboxApi.get).toHaveBeenCalledTimes(1);
 	});
 

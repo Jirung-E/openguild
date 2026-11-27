@@ -186,3 +186,20 @@ describe('길드 DB 가 앱보다 새로울 때의 경고', () => {
 		expect(c.body).toContain('migration 41 까지 인식');
 	});
 });
+
+describe('플러그인 실패 토스트 — BUG-407', () => {
+	it('알림함 줄과 같은 실패 카드이고, 열면 그 줄과 짝지어 한 장으로 남는다', () => {
+		const text = "플러그인 'hand' 생성 — `backup()` 는 권한에 없습니다";
+		const t = toast({ message: text, variant: 'error', problem: true });
+		const [shown] = stackCards([t], [], false);
+		expect([shown.tone, shown.kind, shown.who, shown.failedLine]).toEqual([
+			'problem',
+			'problem',
+			'hand',
+			'생성'
+		]);
+		const open = stackCards([t], [item({ key: 'p', source: 'problem', text })], true);
+		expect(open.map((c) => c.key)).toEqual(['toast-1']);
+		expect(open[0].item?.key).toBe('p');
+	});
+});

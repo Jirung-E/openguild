@@ -540,8 +540,9 @@ In this order:
    or check stderr for the cut-short warning.
 8. Delivery failures are reported — stderr on the CLI, shutdown lines on the
    server, "recent delivery failures" in the desktop app's Plugins tab. They
-   are also kept in the guild's inbox wherever they happened: the app's bell
-   turns red, and `openguild notice list` shows them.
+   are also kept in the guild's inbox wherever they happened: in the app a red
+   failure card pops up and the bell turns red, and `openguild notice list`
+   shows them.
 
 ## Reference
 

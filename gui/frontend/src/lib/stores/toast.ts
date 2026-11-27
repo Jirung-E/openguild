@@ -42,6 +42,8 @@ export interface ToastNotif extends NotifBase {
 	action?: NoticeAction;
 	/** DEV-486: 업데이트 알림의 초록 — 할 일이 없는 "최신 버전입니다" 도 새 버전 알림과 같은 색. */
 	tone?: 'ok';
+	/** BUG-407: 플러그인이 돌다 실패했다 — `message` 는 코어의 실패 문장 그대로(알림함 줄과 같은 글). */
+	problem?: boolean;
 }
 export interface UpdateNotif extends NotifBase {
 	kind: 'update';
@@ -115,7 +117,10 @@ function pushToast(
 	variant: ToastVariant,
 	durationMs: number,
 	href?: string,
-	extra: Pick<ToastNotif, 'plugin' | 'text' | 'inboxKey' | 'icon' | 'action' | 'tone'> = {}
+	extra: Pick<
+		ToastNotif,
+		'plugin' | 'text' | 'inboxKey' | 'icon' | 'action' | 'tone' | 'problem'
+	> = {}
 ): string {
 	let id: string | null = null;
 	const at = new Date().toISOString();
@@ -191,6 +196,14 @@ export function showPluginNotice(
 		text,
 		icon: options.icon
 	});
+}
+
+/**
+ * BUG-407: 플러그인 실패를 띄운다 — 알림함 줄과 같은 실패 카드로. 알림함에는 코어가 이미 적었다. DEV-478 때는
+ * 시끄럽다고 종만 빨갛게 했는데, 그러면 실패한 줄 모르고 지나갔다. 같은 실패가 잇달아 나면 한 카드(×N)로 묶인다.
+ */
+export function showPluginProblem(text: string): string {
+	return pushToast(text, 'error', 8000, undefined, { problem: true });
 }
 
 // ── DEV-266: 표시 상한 + 우선순위 ────────────────────────────────────
@@ -294,8 +307,9 @@ export async function listenPluginNotices(): Promise<() => void> {
 	} catch {
 		/* 옛 앱 · 시험 — 모아 둔 것이 없다. */
 	}
-	// DEV-478: 플러그인이 돌다 실패했다 — 토스트는 띄우지 않는다(DEV-381: 시끄럽다). 알림함의 종이 빨개진다.
-	const stopProblem = await listen<{ text: string }>('plugin-problem', () => {
+	// 플러그인이 돌다 실패했다 — 실패 카드를 띄우고(BUG-407) 알림함의 종도 빨개진다.
+	const stopProblem = await listen<{ text: string }>('plugin-problem', (e) => {
+		showPluginProblem(e.payload.text);
 		void refreshInbox();
 	});
 	// 다른 창의 앱 알림 — 알림함이 있는 창(자식 창이 아닌 창)만 받아 둔다. 토스트는 다시 띄우지 않는다(그 창에서 이미 떴다).

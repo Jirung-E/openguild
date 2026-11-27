@@ -122,6 +122,9 @@ export function cardOfToast(t: ToastNotif, item?: InboxItem): NoticeCardData {
 		item,
 		...((t.action ?? item?.action) ? { action: t.action ?? item?.action } : {})
 	};
+	if (t.problem) {
+		return { ...base, tone: 'problem', kind: 'problem', ...problemParts(t.message) };
+	}
 	if (t.plugin !== undefined) {
 		const tone = t.icon === 'created' ? 'created' : 'notify';
 		return { ...base, tone, kind: 'plugin', who: t.plugin, ...split(t.text ?? '') };
@@ -151,11 +154,13 @@ export function matchToasts(toasts: ToastNotif[], items: InboxItem[]): Map<strin
 				!used.has(i.key) &&
 				(t.inboxKey !== undefined
 					? i.key === t.inboxKey
-					: t.plugin !== undefined &&
-						i.source === 'plugin' &&
-						i.plugin === t.plugin &&
-						i.text === t.text &&
-						i.href === t.href)
+					: t.problem
+						? i.source === 'problem' && i.text === t.message
+						: t.plugin !== undefined &&
+							i.source === 'plugin' &&
+							i.plugin === t.plugin &&
+							i.text === t.text &&
+							i.href === t.href)
 		);
 		if (hit) {
 			used.add(hit.key);
