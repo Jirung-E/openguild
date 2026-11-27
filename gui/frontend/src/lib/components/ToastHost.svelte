@@ -204,9 +204,11 @@
 		}, outMs());
 	}
 
-	async function clearAll() {
-		for (const n of $notifications) if (n.kind === 'toast') dismissNotif(n.id);
-		await clearAllNotices();
+	// 모두 지우기 — 닫을 때처럼 머리 띠와 **모든** 카드(떠 있던 알림까지)가 함께 오른쪽으로 빠지고, 다 빠진 뒤에 지운다.
+	// 예전엔 먼저 지워 카드들이 따로 빠지는 사이 "비었음" 카드가 들어오다 곧바로 닫혀 어색했다(BUG-406).
+	let clearing = $state(false);
+	function clearAll() {
+		clearing = true;
 		closeInbox();
 	}
 
@@ -349,14 +351,23 @@
 	const closing = $derived(layoutOpen && !$inboxOpen);
 	$effect(() => {
 		if ($inboxOpen) {
+			// 다 빠지기 전에 다시 열었으면 지우기를 거둔다.
+			clearing = false;
 			setLayoutOpen(true);
 			return;
 		}
 		if (!layoutOpen) return;
 		const t = setTimeout(() => {
 			quietOut = true;
+			if (clearing) {
+				for (const n of get(notifications)) if (n.kind === 'toast') dismissNotif(n.id);
+				void clearAllNotices();
+			}
 			setLayoutOpen(false);
-			void tick().then(() => (quietOut = false));
+			void tick().then(() => {
+				quietOut = false;
+				clearing = false;
+			});
 		}, motionMs() + 30);
 		return () => clearTimeout(t);
 	});
@@ -481,7 +492,7 @@
 			in:cardIn
 		>
 			<span class="ib-title">{t('inbox.title', $locale)}</span>
-			<button class="btn btn-sm" onclick={() => void clearAll()} disabled={cards.length === 0}
+			<button class="btn btn-sm" onclick={clearAll} disabled={cards.length === 0 || clearing}
 				>{t('inbox.clearAll', $locale)}</button
 			>
 		</div>
@@ -512,7 +523,7 @@
 		{#each cards as card (card.key)}
 			<div
 				class="slot"
-				class:leaving={closing && !card.toast}
+				class:leaving={closing && (clearing || !card.toast)}
 				class:removing={removing.has(card.key)}
 				in:cardIn
 				out:cardOut
