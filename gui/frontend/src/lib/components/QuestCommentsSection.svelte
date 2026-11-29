@@ -19,7 +19,7 @@
 	const MD_MARK = 'M↓';
 	import ComposeDock from './ComposeDock.svelte';
 	import ComposeDockToggle from './ComposeDockToggle.svelte';
-	import { tick, onDestroy, onMount } from 'svelte';
+	import { tick, onDestroy, onMount, untrack } from 'svelte';
 	// BUG-258: 딥링크 스크롤은 레이아웃이 잦아든 뒤에 시작해야 한다.
 	import { scrollIntoViewWhenSettled } from '$lib/utils/page-scroll';
 	// REQ-017: 댓글 필터 3단계 — 전체 / 토론만 / 미해결 토론만.
@@ -41,7 +41,13 @@
 	// DEV-259: alert() 잔재 제거 — 앱 공용 toast 로 통일.
 	import { showToast } from '$lib/stores/toast';
 	import { isPluginInstead } from '$lib/api/pluginInstead';
-	import { findQuery, hasFindText } from '$lib/stores/findQuery';
+	import {
+		commentJump,
+		commentNumberOf,
+		findQuery,
+		hasFindText,
+		pageCommentIds
+	} from '$lib/stores/findQuery';
 	import {
 		commentsApi as questCommentsApi,
 		campaignCommentsApi,
@@ -705,6 +711,11 @@
 		// 발화하지 않아 재시도 루프가 첫 실패에서 영구히 멈춘다. GUI 는 자식
 		// 창을 지원하므로 배경 창에서 문서를 열면 실제로 스크롤이 조용히 안
 		// 걸린다. 32ms 는 보이는 창에서 체감상 rAF 2프레임과 같다.
+		scrollToComment(target, () => (scrolledToCommentId = target));
+	});
+
+	/** 그 댓글까지 스크롤하고 잠깐 강조한다 — 딥링크(`?comment=N`)와 찾기의 `#번호`(DEV-488)가 같이 쓴다. */
+	function scrollToComment(target: number, onFound?: () => void) {
 		const deadline = Date.now() + 3000;
 		const anchorId = `comment-${target}`;
 		const tryScroll = () => {
@@ -713,7 +724,7 @@
 				if (Date.now() < deadline) setTimeout(tryScroll, 32);
 				return;
 			}
-			scrolledToCommentId = target;
+			onFound?.();
 			const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 			// BUG-258: 앵커가 생겼다고 바로 스크롤하면 안 된다. 상세 페이지는
 			// 본문 마크다운 → 첨부 → 서브퀘스트 → 댓글 순으로 늦게 레이아웃되고,
@@ -733,6 +744,26 @@
 			});
 		};
 		void tick().then(tryScroll);
+	}
+
+	// DEV-488: 찾기 칸의 `#번호` — 이 페이지의 댓글 번호를 찾기 바에 알리고, 가 달라면 간다. 접힌 영역 · 스레드 ·
+	// 본문은 찾기의 `findHits` 가 잠시 펼친다(검색어가 그 번호다). 댓글 거르기(토론만 등)에 가려졌으면 거르기를
+	// 이번만 '전체' 로 푼다(저장하지 않는다).
+	$effect(() => {
+		pageCommentIds.set(new Set(entries.map((e) => e.id)));
+	});
+	onDestroy(() => pageCommentIds.set(new Set()));
+	$effect(() => {
+		const want = $commentJump;
+		if (!want) return;
+		commentJump.set(null);
+		untrack(() => {
+			const e = entries.find((x) => x.id === want.id);
+			if (!e) return;
+			const r = e.parent_id == null ? e.id : groups.rootIdOf.get(e.id);
+			if (effectiveFilter !== 'all' && r != null && !visibleRoots.has(r)) commentFilter = 'all';
+			scrollToComment(want.id);
+		});
 	});
 
 	// 화면 구조 (DEV-200: 2단 들여쓰기):
@@ -828,7 +859,9 @@
 	let findHits = $derived.by(() => {
 		const q = $findQuery;
 		if (!q) return new Set<number>();
-		return new Set(entries.filter((e) => hasFindText(e.body, q)).map((e) => e.id));
+		// DEV-488: `#번호` 면 그 댓글도 — 가기 전에 펼쳐 둔다.
+		const n = commentNumberOf(q);
+		return new Set(entries.filter((e) => e.id === n || hasFindText(e.body, q)).map((e) => e.id));
 	});
 	/** 섹션이 실제로 접혀 보이는지. */
 	let sectionShut = $derived(collapsed && findHits.size === 0);

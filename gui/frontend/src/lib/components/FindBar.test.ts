@@ -249,3 +249,23 @@ describe('DEV-467 FindBar — initial 로 열면 곧바로 찾는다', () => {
 		await vi.waitFor(() => expect(screen.getByText('1/2')).toBeTruthy());
 	});
 });
+
+describe('FindBar — #번호로 댓글로 가기 (DEV-488)', () => {
+	it('그 댓글이 있으면 단추가 뜨고 Enter 가 그리로 가 달라고 한다', async () => {
+		const { pageCommentIds, commentJump } = await import('$lib/stores/findQuery');
+		const { get } = await import('svelte/store');
+		pageCommentIds.set(new Set([3, 12]));
+		await mount();
+		await search('# 12');
+		expect(screen.getByRole('button', { name: /#12/ })).toBeTruthy();
+		await fireEvent.keyDown(screen.getByRole('search'), { key: 'Enter' });
+		expect(get(commentJump)).toEqual({ id: 12 });
+		commentJump.set(null);
+		// 없는 번호 · 번호가 아닌 글이면 단추가 없다.
+		await search('#99');
+		expect(screen.queryByRole('button', { name: /#99/ })).toBeNull();
+		await search('#12 abc');
+		expect(screen.queryByRole('button', { name: /#12/ })).toBeNull();
+		pageCommentIds.set(new Set());
+	});
+});

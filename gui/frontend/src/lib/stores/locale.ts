@@ -424,6 +424,8 @@ const DICT: Record<string, { ko: string; en: string }> = {
 	// REQ-018: 페이지 내 검색.
 	'find.placeholder': { ko: '이 페이지에서 찾기', en: 'Find in page' },
 	'find.none': { ko: '없음', en: 'None' },
+	'find.jumpComment': { ko: '댓글 #{n}로 가기', en: 'Go to comment #{n}' },
+	'find.jumpHint': { ko: 'Enter — 접혀 있으면 펼칩니다', en: 'Enter — unfolds it if collapsed' },
 	'find.prev': { ko: '이전 (Shift+Enter)', en: 'Previous (Shift+Enter)' },
 	'find.next': { ko: '다음 (Enter)', en: 'Next (Enter)' },
 	'find.close': { ko: '닫기 (Esc)', en: 'Close (Esc)' },

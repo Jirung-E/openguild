@@ -18,7 +18,7 @@
 	import Icon from './Icon.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { locale, t } from '$lib/stores/locale';
-	import { findQuery } from '$lib/stores/findQuery';
+	import { commentJump, commentNumberOf, findQuery, pageCommentIds } from '$lib/stores/findQuery';
 	import {
 		buildSegments,
 		findMatches,
@@ -43,6 +43,20 @@
 	let inputEl = $state<HTMLInputElement | undefined>(undefined);
 
 	let segments: Segment[] = [];
+
+	// DEV-488: `#번호` 만 쳤고 이 페이지에 그 댓글이 있으면 — 글자 일치와 따로 "댓글 #12로 가기". Enter 가 그것이다
+	// (글자 일치는 ↑↓ 단추로 넘긴다). 번호 글자는 접기 단추라 찾기가 건너뛰므로(BUG-386) 이렇게 따로 간다.
+	const jumpId = $derived.by(() => {
+		const n = commentNumberOf(query);
+		return n !== null && $pageCommentIds.has(n) ? n : null;
+	});
+	/** 댓글로 간 뒤에는, 그 댓글이 펼쳐져 다시 찾을 때 글자 일치로 끌고 가지 않는다. */
+	let jumped = false;
+	function jump() {
+		if (jumpId === null) return;
+		jumped = true;
+		commentJump.set({ id: jumpId });
+	}
 	const canHighlight = supportsHighlightApi();
 
 	/** 강조 이름 — `global.css` 의 `::highlight()` 와 짝이다. */
@@ -177,11 +191,12 @@
 		else current = 0;
 		paint();
 		// 보이는 곳에 없다가 접힌 댓글이 펼쳐져 처음 찾았을 때(BUG-382)는 그리로 간다.
-		if (!keepCurrent || prev < 0) revealCurrent();
+		if (!keepCurrent || (prev < 0 && !jumped)) revealCurrent();
 	}
 
 	function step(delta: number) {
 		if (matches.length === 0) return;
+		jumped = false;
 		current = stepIndex(current, matches.length, delta);
 		paint();
 		revealCurrent();
@@ -201,7 +216,8 @@
 		}
 		if (e.key === 'Enter') {
 			e.preventDefault();
-			step(e.shiftKey ? -1 : 1);
+			if (jumpId !== null && !e.shiftKey) jump();
+			else step(e.shiftKey ? -1 : 1);
 		}
 	}
 
@@ -229,6 +245,7 @@
 	// 부르면 그런 되먹임이 없다.
 	function onInput(e: Event) {
 		query = (e.currentTarget as HTMLInputElement).value;
+		jumped = false;
 		// BUG-382: 접힌 댓글이 검색어가 든 것을 펼친다 — 펼쳐지면 아래 MutationObserver 가 다시 찾는다.
 		findQuery.set(query);
 		recompute();
@@ -286,8 +303,13 @@
 		spellcheck="false"
 		autocomplete="off"
 	/>
+	{#if jumpId !== null}
+		<button class="btn btn-sm find-jump" onclick={jump} title={t('find.jumpHint', $locale)}
+			>{t('find.jumpComment', $locale).replace('{n}', String(jumpId))}</button
+		>
+	{/if}
 	<span class="find-count" aria-live="polite">
-		{#if query.length === 0}
+		{#if query.length === 0 || (jumpId !== null && matches.length === 0)}
 			&nbsp;
 		{:else if matches.length === 0}
 			{t('find.none', $locale)}
@@ -335,6 +357,9 @@
 	.find-input {
 		width: 12rem;
 		font: inherit;
+	}
+	.find-jump {
+		white-space: nowrap;
 	}
 	.find-count {
 		min-width: 4.5ch;
