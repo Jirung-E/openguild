@@ -485,6 +485,16 @@ describe('TauriTransport', () => {
 		});
 	});
 
+	it('DEV-489: 길드에 들어감은 앱 명령으로', () => {
+		expect(
+			__test_only.routeToInvoke({
+				method: 'POST',
+				path: '/api/events/entered',
+				body: { via: 'app' }
+			})
+		).toEqual({ cmd: 'fire_guild_entered', args: { via: 'app' } });
+	});
+
 	it('routeToInvoke — meta 양쪽 매핑', () => {
 		expect(__test_only.routeToInvoke({ method: 'GET', path: '/api/quest-types' })).toEqual({
 			cmd: 'list_quest_types',

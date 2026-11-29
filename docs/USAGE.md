@@ -346,7 +346,8 @@ fn on_comment(e, subject) {
 - `notify(글, #{ seconds: 10, open: "DEV-001", comment: 3 })` — 앱 알림의 표시 시간과 누르면 갈 곳을 정합니다.
   `seconds` 는 초(0 = 닫을 때까지, 최대 3600, 없으면 기본 시간), `open` 은 퀘스트 · 캠페인 · 도서관 문서 번호,
   `comment` 는 그 문서의 댓글 번호입니다(`open` 과 함께, 도서관 제외). `icon: "created"` 는 무엇이 새로 생긴 알림(새 퀘스트 등) —
-  카드 앞 아이콘이 종 대신 ⊕ 가 됩니다. 틀린 값은 스크립트 오류입니다. CLI · 서버는 화면이 없어 글만 찍습니다.
+  카드 앞 아이콘이 종 대신 ⊕ 가 됩니다. 틀린 값은 스크립트 오류입니다. CLI 는 글만 찍습니다. 서버는 그 일을
+  일으킨 창(원격으로 붙은 앱 · 웹 · CLI)에 보냅니다 — 앱 · 웹은 알림 카드로, 원격 `event fire` 는 출력으로 받습니다.
 - 앱 · CLI · 서버 어디서 보낸 알림이든, 플러그인이 돌다 실패한 것도 **알림함**에 남습니다 — 앱 상단바의 종, `openguild notice list`. 아래 "알림함" 참고.
 - `query(대상, 쿼리)` — 길드를 읽어 목록을 받습니다. **`permissions = ["query"]`** 로 밝혀야 합니다. 아래 참고.
 - `ask(글)` / `ask(글, #{ yes: "지우기", no: "그대로", danger: true })` — 확인 창을 띄우고 **답을 기다려** 예면 `true`,
@@ -410,6 +411,33 @@ fn digest() {
 - `1d` 는 **날짜**가 바뀌면 돕니다 — 그날 처음 켤 때 한 번(켜 둔 채면 자정에). 24시간마다는 `24h` 로 씁니다.
 - 시험에서는 `set_query("quest", "쿼리", [목록])` 로 결과를 정하고 `tick("기한 지남")` 으로 그 줄을 돌립니다.
 
+**길드에 들어갈 때 · 원할 때.** 바뀐 일이 아니어도 플러그인을 부를 수 있습니다:
+
+- **`guild.entered`** — 앱 · 웹이 길드에 들어갈 때마다(앱을 켜 길드를 열 때, 다른 길드로 바꿀 때, 원격 서버에 붙을
+  때, 웹 화면을 열 때). 같은 길드 안에서 화면을 옮기는 것은 아니고, 홈에 나갔다 다시 들어가면 다시 납니다. `e.via` 는
+  `app` / `web`. 로컬 길드면 앱의 플러그인(`scope: gui`), 원격 서버면 서버의 플러그인(`scope: server`)이 받고, 그 알림은
+  들어간 그 창에 뜹니다. CLI 는 명령마다 길드를 여닫으니 내지 않습니다.
+- **커스텀 이벤트 `custom.이름`** — 길드가 저절로 내지 않고 `openguild event fire custom.이름` 으로만 납니다.
+  `--data '{"k": 1}'` 로 보낸 값은 `e.data`. 받은 줄이 끝날 때까지 기다린 뒤 플러그인의 `notify` 글을 **표준 출력**으로
+  찍습니다(에이전트가 읽게). 실패한 줄이 있으면 종료 코드 1. `--remote` 면 서버의 플러그인을 일으키고 그 알림을 받아 찍습니다.
+  이름은 `custom.` 뒤에 영문 소문자 · 숫자 · `_` · `-`. 내장 이벤트(바뀐 일 · `guild.entered`)는 직접 일으킬 수 없습니다.
+- 둘 다 바뀐 일이 아니라 `*` · `*.동사` 에 걸리지 않습니다 — 이름(`guild.entered` · `guild.*` · `custom.todo` · `custom.*`)으로
+  구독합니다. 바뀌기 전(`pre`) 단계는 없습니다.
+
+```toml
+# 앱으로 들어갈 때마다, 그리고 에이전트가 부를 때 할 일을 알린다.
+scope       = ["gui", "cli"]
+permissions = ["notify", "query"]
+
+[[handlers]]
+    post = ["guild.entered", "custom.todo"]
+    call = "todo"
+```
+
+```bash
+openguild event fire custom.todo     # → todo: 할 일 3건
+```
+
 **`query(대상, 쿼리)`.** 대상은 `quest` · `campaign` · `library` · `comment`, 쿼리는 목록 화면 · `quest list -q` 와 같은 문법입니다. 시간마다 도는 줄뿐 아니라 이벤트 줄의 함수에서도 쓸 수 있습니다.
 
 ```rhai
@@ -458,7 +486,8 @@ let both = query("quest", "tag:only(test, ui)");
 만들면서 확인하는 것:
 
 ```bash
-openguild plugin events                        # 볼 수 있는 이벤트와 `with` 목록
+openguild event list                           # 볼 수 있는 이벤트와 `with` 목록
+openguild event fire custom.이름                # 커스텀 이벤트를 일으켜 받은 줄의 알림을 본다
 openguild plugin check .guild/plugins/내것      # 돌리기 전 검사 (오류가 있으면 종료 코드 1)
 openguild plugin test .guild/plugins/내것       # *.test.rhai 의 test_ 함수들
 openguild plugin schema --out plugin.schema.json  # 편집기 자동 완성용
@@ -593,7 +622,7 @@ openguild plugin allow telegram-quest-status --yes
 ```
 
 자세한 내용(이벤트 이름 목록, rhai 스크립트, 시한 설정)은
-`openguild plugin events` 와 `openguild plugin --help` 를 보세요.
+`openguild event list` 와 `openguild plugin --help` 를 보세요. (`openguild plugin events` 는 `event list` 의 옛 이름 — 0.7.0 에서 없어집니다.)
 
 ### 원격 모드
 

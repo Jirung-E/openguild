@@ -2245,6 +2245,19 @@ pub async fn wait_plugin_asks(
     .map_err(|e| e.to_string())
 }
 
+/// DEV-489: 화면이 길드에 들어갔다 — 서버의 `POST /api/events/entered` 와 짝. `scope: gui` 플러그인이 받는다.
+/// 기다리지 않는다(들어가는 화면을 붙들지 않게) — 받은 줄의 알림은 평소처럼 알림 카드로 뜬다.
+#[tauri::command]
+pub async fn fire_guild_entered(store: State<'_, Store>, via: String) -> Result<(), String> {
+    let store = store.inner().clone();
+    let origin = openguild_core::events::origin::current();
+    tauri::async_runtime::spawn_blocking(move || {
+        openguild_core::events::fire::fire_entered(&store, &via, origin);
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// DEV-479: 서버의 `POST /api/plugin-asks/{id}` 와 짝. 이미 끝난 질문이면 오류.
 #[tauri::command]
 pub async fn answer_plugin_ask(id: u64, yes: bool) -> Result<(), String> {

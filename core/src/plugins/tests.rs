@@ -5143,3 +5143,177 @@ async fn waiting_for_an_answer_does_not_count_against_the_time_limit() {
     let _ = std::fs::remove_dir_all(&g);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// DEV-489: 길드에 들어감 · 커스텀 이벤트 — 이름으로 구독한 줄만 받고, `*` 로 다 받는 줄에는 안 간다.
+/// 커스텀은 `fire_custom` 으로만 일어나고, 받은 줄이 끝날 때까지 기다린 뒤 알림이 다 와 있다.
+#[tokio::test]
+async fn entered_and_custom_events_reach_only_the_lines_that_name_them() {
+    #[derive(Default)]
+    struct Said(std::sync::Mutex<Vec<String>>);
+    impl super::guild::Notifier for Said {
+        fn notify(&self, plugin: &str, text: &str) -> Result<(), String> {
+            self.0.lock().unwrap().push(format!("{plugin}: {text}"));
+            Ok(())
+        }
+    }
+    let home = fresh_tmp("fire-home");
+    let g = fresh_tmp("fire");
+    crate::repo::seed_guild_dir(&g).unwrap();
+    for (name, manifest, script) in [
+        (
+            "todo",
+            r#"
+name        = "todo"
+scope       = ["cli"]
+scripts     = ["main.rhai"]
+permissions = ["notify"]
+
+[[handlers]]
+    id   = "show"
+    post = ["guild.entered", "custom.todo"]
+    when = { "data.who" = "agent" }
+    call = "show"
+
+[[handlers]]
+    id   = "entered"
+    post = ["guild.*"]
+    call = "entered"
+"#,
+            r#"
+        fn show(e) { notify(`할 일 3건 (${e.event})`); }
+        fn entered(e) { notify(`들어옴 ${e.via}`); }
+        "#,
+        ),
+        (
+            "all",
+            r#"
+name        = "all"
+scope       = ["cli"]
+scripts     = ["main.rhai"]
+permissions = ["notify"]
+
+[[handlers]]
+    post = ["*", "*.created"]
+    call = "any"
+"#,
+            r#"
+        fn any(e) { notify(`바뀜 ${e.event}`); }
+        "#,
+        ),
+    ] {
+        let dir = plugins_dir(&g).join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(MANIFEST), manifest).unwrap();
+        std::fs::write(dir.join("main.rhai"), script).unwrap();
+    }
+    let store = crate::Store::open(&g).await.unwrap();
+    let said = std::sync::Arc::new(Said::default());
+    {
+        let _guard = env_lock();
+        unsafe { std::env::set_var("OPENGUILD_HOME", &home) };
+        consent::enable_auto_allow(&g).unwrap();
+        let l = store.install_plugins_with(
+            Scope::Cli,
+            std::sync::Arc::new(runtime::DropDelivery),
+            said.clone(),
+        );
+        assert_eq!(l.active.len(), 2, "{:?}", l.errors);
+        unsafe { std::env::remove_var("OPENGUILD_HOME") };
+    }
+    use crate::events::{fire, origin::Origin};
+    let wait = std::time::Duration::from_secs(10);
+    let take = || std::mem::take(&mut *said.0.lock().unwrap());
+
+    // 커스텀 — 조건(`data.who`)까지 맞는 줄만. 기다렸으니 알림이 이미 와 있다.
+    let f = fire::fire_custom(
+        &store,
+        "custom.todo",
+        serde_json::json!({ "who": "agent" }),
+        Origin::user(),
+        wait,
+    )
+    .unwrap();
+    assert!(f.listened && f.finished && f.problems.is_empty(), "{f:?}");
+    assert_eq!(take(), vec!["todo: 할 일 3건 (custom.todo)".to_string()]);
+    let f = fire::fire_custom(
+        &store,
+        "custom.todo",
+        serde_json::json!({}),
+        Origin::user(),
+        wait,
+    )
+    .unwrap();
+    assert!(f.listened);
+    assert!(take().is_empty(), "조건이 안 맞으면 안 돈다");
+    // 아무도 안 받는 이름.
+    let f = fire::fire_custom(
+        &store,
+        "custom.none",
+        serde_json::Value::Null,
+        Origin::user(),
+        wait,
+    )
+    .unwrap();
+    assert!(!f.listened);
+    // 내장 이벤트 · 틀린 이름은 일으킬 수 없다.
+    for bad in ["quest.created", "guild.entered", "custom.Todo", "todo"] {
+        assert!(
+            fire::fire_custom(&store, bad, serde_json::Value::Null, Origin::user(), wait).is_err(),
+            "{bad}"
+        );
+    }
+
+    // 들어감 — 이름(`guild.entered`, `guild.*`)으로 구독한 줄만. `*` 줄은 안 받는다.
+    fire::fire_entered(&store, "app", Origin::user());
+    assert!(store.drain_events(wait));
+    let mut got = take();
+    got.sort();
+    assert_eq!(
+        got,
+        vec!["todo: 들어옴 app".to_string()],
+        "show 는 조건(data.who)이 안 맞는다"
+    );
+
+    let _ = std::fs::remove_dir_all(&g);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// DEV-489: 들어감 · 커스텀 구독의 적재 검사 — 이름은 받아들이고, 없는 `pre` 단계는 막는다.
+#[test]
+fn entered_and_custom_subscriptions_are_checked_at_load() {
+    let def = |pat: &str| {
+        toml::from_str::<PluginDef>(&format!(
+            r#"
+name  = "p"
+scope = ["cli"]
+[actions.out.post]
+    url = "https://x.test"
+[[handlers]]
+    {pat}
+    action = "out"
+"#
+        ))
+        .unwrap()
+    };
+    for ok in [
+        r#"post = ["guild.entered"]"#,
+        r#"post = ["guild.*"]"#,
+        r#"post = ["custom.todo"]"#,
+        r#"post = ["custom.*"]"#,
+        r#"post = ["custom.todo"]
+    when = { "data.kind" = "x" }"#,
+        r#"post = ["guild.entered"]
+    when = { via = "app" }"#,
+    ] {
+        validate(&def(ok)).unwrap_or_else(|e| panic!("{ok}: {e}"));
+    }
+    for bad in [
+        r#"pre = ["guild.entered"]"#,
+        r#"pre = ["custom.todo"]"#,
+        r#"post = ["custom.Todo"]"#,
+        r#"post = ["custom.todo"]
+    when = { "quest.id" = "x" }"#,
+    ] {
+        assert!(validate(&def(bad)).is_err(), "{bad}");
+    }
+}

@@ -267,10 +267,15 @@ pub fn fire_with(
         Phase::Pre => crate::events::names::PRE_CAPABLE,
         Phase::Post => crate::events::names::ALL,
     };
-    let Some(event_name) = known.iter().find(|n| **n == bare) else {
+    // DEV-489: 들어감 · 커스텀도 시험에서 일으킬 수 있다(바뀐 뒤 단계만).
+    let quiet = (phase == Phase::Post
+        && (crate::events::names::LIFECYCLE.contains(&bare)
+            || crate::events::names::is_custom(bare)))
+    .then(|| crate::events::names::intern(bare));
+    let Some(event_name) = quiet.or_else(|| known.iter().find(|n| **n == bare).copied()) else {
         return Err(crate::tf!(
-            "`{name}` 은 {} 단계의 이벤트가 아닙니다 — `openguild plugin events` 로 확인하세요",
-            "`{name}` is not a {} event — check with `openguild plugin events`",
+            "`{name}` 은 {} 단계의 이벤트가 아닙니다 — `openguild event list` 로 확인하세요",
+            "`{name}` is not a {} event — check with `openguild event list`",
             if phase == Phase::Pre {
                 crate::tf!("바뀌기 전", "before-change")
             } else {

@@ -338,6 +338,29 @@ enum Command {
         #[command(subcommand)]
         sub: PluginCmd,
     },
+
+    // DEV-489: 플러그인이 구독하는 이벤트 — 목록과, 사람이 일으키는 커스텀 이벤트.
+    #[command(about = tf!("이벤트 — 플러그인이 구독할 수 있는 이름 목록, 커스텀 이벤트 일으키기.", "Events — the names plugins can subscribe to, and firing a custom event."))]
+    Event {
+        #[command(subcommand)]
+        sub: EventCmd,
+    },
+}
+
+/// DEV-489: 이벤트 그룹.
+#[derive(Subcommand, Clone)]
+enum EventCmd {
+    #[command(about = tf!("구독할 수 있는 이벤트 이름 목록 — 대상 종류, `pre` 여부, `with` 로 받을 수 있는 것.", "Event names you can subscribe to — subject kind, whether it has `pre`, what `with` can receive."))]
+    List,
+    #[command(about = tf!("커스텀 이벤트(`custom.이름`)를 일으킨다. 받은 줄이 끝날 때까지 기다리고, 플러그인의 notify 글을 표준 출력으로 찍는다. 실패한 줄이 있으면 1 로 끝난다.", "Fire a custom event (`custom.<name>`). Waits for the lines that take it, prints the plugins' notify text to stdout, and exits 1 if a line failed."))]
+    Fire {
+        #[arg(help = tf!("`custom.이름` — 내장 이벤트(바뀐 일 · guild.entered)는 직접 일으킬 수 없다.", "`custom.<name>` — built-in events (changes, guild.entered) cannot be fired by hand."))]
+        name: String,
+        #[arg(long, help = tf!("함께 보낼 값(JSON) — 플러그인에서 `e.data`.", "Value to send along (JSON) — `e.data` in the plugin."))]
+        data: Option<String>,
+        #[arg(long, default_value_t = 30, help = tf!("받은 줄을 기다리는 가장 긴 시간(초).", "Longest wait for the lines that take it (seconds)."))]
+        timeout: u64,
+    },
 }
 
 /// REQ-032: 예제가 어디 있는지.
@@ -403,7 +426,7 @@ enum PluginCmd {
     },
     #[command(about = tf!("이 길드에서 안 쓴다 — 목록에서 빠진다. 파일은 안 지운다.", "Stop using it in this guild — it leaves the list. Files are not deleted."))]
     Remove { name: String },
-    #[command(about = tf!("구독할 수 있는 이벤트 이름 목록.", "Event names you can subscribe to."))]
+    #[command(about = tf!("(곧 없어짐 — `openguild event list` 를 쓰세요) 구독할 수 있는 이벤트 이름 목록.", "(Deprecated — use `openguild event list`) Event names you can subscribe to."))]
     Events,
     // DEV-411: 적재는 깨진 플러그인을 조용히 끄고 넘어간다 — 만드는 쪽에서는 왜 안 도는지
     // 목록의 한 줄로만 본다. 이건 반대로, 한 폴더를 붙잡고 다 말한다.
@@ -1729,6 +1752,22 @@ impl HttpClient {
 
     fn post<B: Serialize, T: for<'de> Deserialize<'de>>(&self, path: &str, body: &B) -> Result<T> {
         let res = self.http.post(self.url(path)).json(body).send()?;
+        self.handle(res)
+    }
+
+    /// 서버가 오래 붙들 수 있는 요청 — 기본 시간 제한(30초) 대신 `wait`.
+    fn post_waiting<B: Serialize, T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &str,
+        body: &B,
+        wait: std::time::Duration,
+    ) -> Result<T> {
+        let res = self
+            .http
+            .post(self.url(path))
+            .timeout(wait)
+            .json(body)
+            .send()?;
         self.handle(res)
     }
 
@@ -7238,6 +7277,11 @@ fn install_plugins_for_cli(c: &Backend, json: bool) {
         openguild_core::plugins::Scope::Cli,
         std::sync::Arc::new(openguild_core::plugins::delivery::Outbound::new()),
     );
+    report_loaded(&loaded, json);
+}
+
+/// 적재 결과 중 사람이 알아야 할 것(못 읽은 정의, 아직 허용 안 한 플러그인)을 stderr 로.
+fn report_loaded(loaded: &openguild_core::plugins::Loaded, json: bool) {
     if json {
         return; // 기계 출력 오염 방지
     }
@@ -7279,6 +7323,225 @@ fn install_plugins_for_cli(c: &Backend, json: bool) {
             )
         );
     }
+}
+
+// ─────────────────── DEV-489: 이벤트 (CLI) ───────────────────
+
+/// 구독할 수 있는 이벤트 목록. 바뀐 일(`names::ALL`) 다음에 들어감 · 커스텀.
+fn print_event_list(json: bool) {
+    use openguild_core::events::names as ev;
+    let names = ev::ALL;
+    // DEV-405: 이벤트마다 대상 종류와 `with` 로 받을 수 있는 것 — 외우지 않고 여기서 본다.
+    let with_of = |n: &str| {
+        openguild_core::plugins::related::available_for(
+            &[n.to_string()],
+            openguild_core::events::Phase::Post,
+        )
+    };
+    let custom = format!("{}{}", ev::CUSTOM_PREFIX, tf!("이름", "<name>"));
+    if json {
+        let mut all: Vec<&str> = names.to_vec();
+        all.extend(ev::LIFECYCLE);
+        let mut details: Vec<serde_json::Value> = names
+            .iter()
+            .map(|n| {
+                serde_json::json!({
+                    "name": n,
+                    "subject": openguild_core::events::subject_kinds_of(n),
+                    "pre": ev::emits_pre(n),
+                    "with": with_of(n),
+                })
+            })
+            .collect();
+        for n in ev::LIFECYCLE {
+            details.push(serde_json::json!({
+                "name": n, "subject": [], "pre": false, "with": [],
+                "fields": openguild_core::events::payload_roots_of(n),
+            }));
+        }
+        json_println!(serde_json::json!({
+            "events": all,
+            "details": details,
+            "custom": { "pattern": "custom.<name>", "fields": ["data"], "fire": "openguild event fire custom.<name>" },
+        }));
+        return;
+    }
+    for n in names {
+        let pre = if ev::emits_pre(n) { "  (pre)" } else { "" };
+        let with = with_of(n);
+        if with.is_empty() {
+            println!("{n}{pre}");
+        } else {
+            println!("{n}{pre}  with: {}", with.join(", "));
+        }
+    }
+    println!(
+        "{}",
+        tf!(
+            "-- {} 종. `quest.*` / `*.created` / `*` 와일드카드, `pre:` 접두사로 관찰 pre 구독.",
+            "-- {} names. Wildcards `quest.*` / `*.created` / `*`; prefix `pre:` for observational pre.",
+            names.len()
+        )
+    );
+    println!();
+    println!(
+        "{}",
+        tf!(
+            "guild.entered  — 앱 · 웹이 길드에 들어갈 때마다(`e.via`: app / web). CLI 는 내지 않는다.",
+            "guild.entered  — each time the app or the web UI enters the guild (`e.via`: app / web). The CLI does not raise it."
+        )
+    );
+    println!(
+        "{}",
+        tf!(
+            "{custom}  — 커스텀 이벤트. `openguild event fire {custom} [--data JSON]` 으로만 난다(`e.data`).",
+            "{custom}  — a custom event. Raised only by `openguild event fire {custom} [--data JSON]` (`e.data`)."
+        )
+    );
+    println!(
+        "{}",
+        tf!(
+            "-- 이 둘은 바뀐 일이 아니라 `*` · `*.동사` 에 안 걸린다. 이름(`custom.*` 까지)으로 구독한다.",
+            "-- These two are not changes: `*` and `*.verb` do not catch them. Subscribe by name (`custom.*` works)."
+        )
+    );
+}
+
+/// `event fire` 가 플러그인의 notify 를 모은다 — 끝난 뒤 표준 출력으로(에이전트가 읽게). `ask()` 는 터미널에.
+#[derive(Default)]
+struct CollectNotices(std::sync::Mutex<Vec<(String, String)>>);
+
+impl openguild_core::plugins::guild::Notifier for CollectNotices {
+    fn notify(&self, plugin: &str, text: &str) -> std::result::Result<(), String> {
+        if let Ok(mut v) = self.0.lock() {
+            v.push((plugin.to_string(), text.to_string()));
+        }
+        Ok(())
+    }
+
+    fn ask(
+        &self,
+        plugin: &str,
+        text: &str,
+        options: &openguild_core::plugins::guild::AskOptions,
+        client: Option<&str>,
+    ) -> std::result::Result<bool, String> {
+        openguild_core::plugins::guild::Terminal.ask(plugin, text, options, client)
+    }
+}
+
+fn handle_event(c: &Backend, json: bool, sub: EventCmd) -> Result<()> {
+    let (name, data, timeout) = match sub {
+        EventCmd::List => {
+            print_event_list(json);
+            return Ok(());
+        }
+        EventCmd::Fire {
+            name,
+            data,
+            timeout,
+        } => (name, data, timeout),
+    };
+    let data: serde_json::Value = match data {
+        Some(d) => serde_json::from_str(&d)
+            .with_context(|| tf!("--data 가 JSON 이 아닙니다: {d}", "--data is not JSON: {d}"))?,
+        None => serde_json::Value::Null,
+    };
+    // (받았나, 다 끝났나, 알림 (플러그인, 글), 문제)
+    let (listened, finished, notices, problems): (bool, bool, Vec<(String, String)>, Vec<String>) =
+        match c {
+            Backend::Local(l) => {
+                let collect = std::sync::Arc::new(CollectNotices::default());
+                let loaded = l.store.install_plugins_with(
+                    openguild_core::plugins::Scope::Cli,
+                    std::sync::Arc::new(openguild_core::plugins::delivery::Outbound::new()),
+                    collect.clone(),
+                );
+                report_loaded(&loaded, json);
+                let fired = openguild_core::events::fire::fire_custom(
+                    &l.store,
+                    &name,
+                    data,
+                    openguild_core::events::origin::current(),
+                    std::time::Duration::from_secs(timeout),
+                )?;
+                let notices = collect.0.lock().map(|v| v.clone()).unwrap_or_default();
+                (fired.listened, fired.finished, notices, fired.problems)
+            }
+            Backend::Http(h) => {
+                // DEV-490: 서버가 그 줄들을 기다린 뒤 알림을 돌려준다 — 기다리는 시간보다 넉넉히 받는다.
+                let r: serde_json::Value = h.post_waiting(
+                    "/api/events/fire",
+                    &serde_json::json!({ "name": name, "data": data, "timeout": timeout }),
+                    std::time::Duration::from_secs(timeout + 15),
+                )?;
+                let notices = r["notices"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|n| {
+                                (
+                                    n["plugin"].as_str().unwrap_or_default().to_string(),
+                                    n["text"].as_str().unwrap_or_default().to_string(),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let problems = r["problems"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|p| p.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (
+                    r["listened"] == true,
+                    r["finished"] == true,
+                    notices,
+                    problems,
+                )
+            }
+        };
+    if json {
+        json_println!(serde_json::json!({
+            "event": name,
+            "listened": listened,
+            "finished": finished,
+            "notices": notices.iter().map(|(p, t)| serde_json::json!({ "plugin": p, "text": t })).collect::<Vec<_>>(),
+            "problems": problems,
+        }));
+    } else {
+        for (p, t) in &notices {
+            println!("{p}: {t}");
+        }
+        if !listened {
+            eprintln!(
+                "{}",
+                tf!(
+                    "아무 플러그인도 `{name}` 을 받지 않았습니다 — 구독(`post = [\"{name}\"]`)과 허용(`openguild plugin list`)을 확인하세요.",
+                    "No plugin took `{name}` — check the subscription (`post = [\"{name}\"]`) and consent (`openguild plugin list`)."
+                )
+            );
+        }
+        for p in &problems {
+            eprintln!("⚠ {p}");
+        }
+        if !finished {
+            eprintln!(
+                "{}",
+                tf!(
+                    "⚠ {timeout}초 안에 다 끝나지 않았습니다 — 남은 줄은 버립니다.",
+                    "⚠ not finished within {timeout}s — the rest is dropped."
+                )
+            );
+        }
+    }
+    if !problems.is_empty() || !finished {
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 /// DEV-411: 검사 결과를 찍고, 오류가 하나라도 있으면 **0 이 아닌 값으로 끝난다** — 스크립트와
@@ -7402,47 +7665,15 @@ fn handle_plugin(c: &Backend, json: bool, sub: PluginCmd) -> Result<()> {
     use openguild_core::plugins::{MANIFEST, Scope, consent, load_all};
 
     if let PluginCmd::Events = sub {
-        let names = openguild_core::events::names::ALL;
-        // DEV-405: 이벤트마다 대상 종류와 `with` 로 받을 수 있는 것 — 외우지 않고 여기서 본다.
-        let with_of = |n: &str| {
-            openguild_core::plugins::related::available_for(
-                &[n.to_string()],
-                openguild_core::events::Phase::Post,
+        // DEV-489: `event list` 로 옮겼다 — 0.7.0 에서 없앤다.
+        eprintln!(
+            "{}",
+            tf!(
+                "⚠ `openguild plugin events` 는 곧 없어집니다(0.7.0) — `openguild event list` 를 쓰세요.",
+                "⚠ `openguild plugin events` is deprecated and goes away in 0.7.0 — use `openguild event list`."
             )
-        };
-        if json {
-            json_println!(serde_json::json!({
-                "events": names,
-                "details": names.iter().map(|n| serde_json::json!({
-                    "name": n,
-                    "subject": openguild_core::events::subject_kinds_of(n),
-                    "pre": openguild_core::events::names::emits_pre(n),
-                    "with": with_of(n),
-                })).collect::<Vec<_>>(),
-            }));
-        } else {
-            for n in names {
-                let pre = if openguild_core::events::names::emits_pre(n) {
-                    "  (pre)"
-                } else {
-                    ""
-                };
-                let with = with_of(n);
-                if with.is_empty() {
-                    println!("{n}{pre}");
-                } else {
-                    println!("{n}{pre}  with: {}", with.join(", "));
-                }
-            }
-            println!(
-                "{}",
-                tf!(
-                    "-- {} 종. `quest.*` / `*.created` / `*` 와일드카드, `pre:` 접두사로 관찰 pre 구독.",
-                    "-- {} names. Wildcards `quest.*` / `*.created` / `*`; prefix `pre:` for observational pre.",
-                    names.len()
-                )
-            );
-        }
+        );
+        print_event_list(json);
         return Ok(());
     }
 
@@ -8318,6 +8549,10 @@ fn run() -> Result<()> {
     if let Command::Plugin { sub } = &cli.command {
         return handle_plugin(&c, cli.json, sub.clone());
     }
+    // DEV-489: 이벤트 — `fire` 는 알림을 모아 찍으려고 플러그인을 따로 꽂는다(아래 적재보다 먼저).
+    if let Command::Event { sub } = &cli.command {
+        return handle_event(&c, cli.json, sub.clone());
+    }
 
     // 길드를 열 때 **한 번** 적재하고 결과를 들고 있는다. 돌 게 없으면
     // sink 가 안 꽂히고, 그러면 `ops` 는 이벤트를 만들지도 않는다([[DEV-374]]).
@@ -8360,6 +8595,7 @@ fn run() -> Result<()> {
         Command::Guild { .. } => unreachable!("handled above"),
         Command::Update { .. } => unreachable!("handled above"),
         Command::Plugin { .. } => unreachable!("handled above"),
+        Command::Event { .. } => unreachable!("handled above"),
         Command::Worklog { sub } => handle_worklog(&c, cli.json, sub)?,
         Command::Notice { sub } => handle_notice(&c, cli.json, sub)?,
         Command::Backup { sub } => handle_backup(&c, cli.json, sub)?,
@@ -14628,6 +14864,40 @@ scope = ["gui"]
         assert!(e.contains("로컬") || e.contains("local"), "{e}");
         // events 는 길드도 백엔드도 안 본다 — 원격에서도 나와야 한다.
         assert!(handle_plugin(&c, false, PluginCmd::Events).is_ok());
+    }
+
+    /// DEV-489: `event list` 는 원격에서도 나오고, `event fire` 는 이름 · `--data` 를 받는다.
+    #[test]
+    fn event_commands_parse_and_list_works_anywhere() {
+        let c = Backend::Http(HttpClient::new("http://example.test".into()));
+        assert!(handle_event(&c, false, EventCmd::List).is_ok());
+        assert!(handle_event(&c, true, EventCmd::List).is_ok());
+        let cli = Cli::try_parse_from([
+            "openguild",
+            "event",
+            "fire",
+            "custom.todo",
+            "--data",
+            r#"{"a":1}"#,
+            "--timeout",
+            "5",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Event {
+                sub:
+                    EventCmd::Fire {
+                        name,
+                        data,
+                        timeout,
+                    },
+            } => {
+                assert_eq!(name, "custom.todo");
+                assert_eq!(data.as_deref(), Some(r#"{"a":1}"#));
+                assert_eq!(timeout, 5);
+            }
+            _ => panic!("event fire 로 읽히지 않았다"),
+        }
     }
 
     /// **플러그인이 없으면 sink 를 안 꽂는다** — `ops` 가 이벤트를 만들지도

@@ -94,6 +94,59 @@ pub const WORKLOG_NOTE_CHANGED: &str = "worklog.note_changed";
 /// 파일을 다루기 때문이다.
 pub const BACKUP_CREATED: &str = "backup.created";
 
+// ── 길드에 들어감 · 커스텀 (DEV-489) ─────────────────────
+//
+// 둘 다 **길드가 바뀐 일이 아니다.** 그래서 [`ALL`](바뀐 일 전부)에 넣지 않고, `*` · `*.동사` 로도 잡히지
+// 않는다 — 이름으로 구독해야 받는다. 바뀐 일을 다 받아 다른 곳에 옮기는 플러그인에 갑자기 섞이지 않게.
+
+/// 앱 · 웹이 길드에 들어갔다(앱을 켜 길드를 열 때, 다른 길드로 바꿀 때, 원격 서버에 붙을 때, 웹 화면을 열 때).
+/// CLI 는 명령마다 길드를 여닫으니 내지 않는다. `via` 에 누가 들어왔나(`app` / `web`).
+pub const GUILD_ENTERED: &str = "guild.entered";
+
+/// 길드가 저절로 내지 않고 사람이 `openguild event fire custom.이름` 으로 일으키는 이벤트의 앞말.
+pub const CUSTOM_PREFIX: &str = "custom.";
+
+/// 바뀐 일이 아닌 내장 이벤트.
+pub const LIFECYCLE: &[&str] = &[GUILD_ENTERED];
+
+/// 커스텀 이벤트 이름인가 — `custom.` 뒤에 영문 소문자 · 숫자 · `_` · `-` 1~48자.
+pub fn is_custom(name: &str) -> bool {
+    name.strip_prefix(CUSTOM_PREFIX).is_some_and(|rest| {
+        !rest.is_empty()
+            && rest.len() <= 48
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    })
+}
+
+/// 이름으로만 잡히는 이벤트(들어감 · 커스텀) — `*` · `*.동사` 에 안 걸린다.
+pub fn is_quiet(name: &str) -> bool {
+    LIFECYCLE.contains(&name) || name.starts_with(CUSTOM_PREFIX)
+}
+
+/// 바뀐 일이 아닌 이벤트를 가리키는 구독 패턴인가 — `guild.entered`, `custom.이름`, `custom.*`.
+/// 적재 때 "어떤 이벤트와도 안 맞는다" 로 막지 않으려고 쓴다(커스텀 이름은 미리 알 수 없다).
+pub fn is_quiet_pattern(pattern: &str) -> bool {
+    LIFECYCLE.contains(&pattern) || pattern == "custom.*" || is_custom(pattern)
+}
+
+/// 같은 이름을 몇 번이고 쓰는 `&'static str` — 이벤트 이름 자리가 그 모양이라, 커스텀 이름을 넣을 때 쓴다.
+/// 구독하는 플러그인이 있을 때만 부르므로 정의에 적힌 이름 수만큼만 쌓인다.
+pub fn intern(name: &str) -> &'static str {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    static NAMES: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+    let mut g = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    let set = g.get_or_insert_with(HashSet::new);
+    if let Some(n) = set.get(name) {
+        return n;
+    }
+    let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
+    set.insert(leaked);
+    leaked
+}
+
 /// 1단계에 실제로 나가는 이벤트 전부. 와일드카드 매칭 검증과 문서에 쓴다.
 /// DEV-381: **관찰 pre 를 실제로 내는 이벤트.**
 ///
@@ -191,6 +244,16 @@ pub fn matches(pattern: &str, name: &str, phase: super::Phase) -> bool {
     if want_phase != phase {
         return false;
     }
+    // DEV-489: 들어감 · 커스텀은 그 이름(`custom.*` 까지)으로만.
+    if is_quiet(name) {
+        if phase == super::Phase::Pre {
+            return false; // 바뀐 일이 아니라 바뀌기 전 단계가 없다.
+        }
+        return match (pat.split_once('.'), name.split_once('.')) {
+            (Some((pr, pv)), Some((nr, nv))) => pr == nr && (pv == "*" || pv == nv),
+            _ => false,
+        };
+    }
     if pat == "*" {
         return true;
     }
@@ -243,6 +306,34 @@ mod tests {
             assert!(!r.is_empty() && !v.is_empty(), "{n}");
             assert!(!v.contains('.'), "동사에 `.` 가 또 있다: {n}");
         }
+    }
+
+    #[test]
+    fn entered_and_custom_events_are_caught_only_by_name() {
+        for n in [GUILD_ENTERED, "custom.todo"] {
+            assert!(!matches("*", n, Phase::Post), "{n}");
+            assert!(!matches("*.entered", n, Phase::Post), "{n}");
+            assert!(!matches("*.todo", n, Phase::Post), "{n}");
+            assert!(!matches(&format!("pre:{n}"), n, Phase::Pre), "{n}");
+        }
+        assert!(matches("guild.entered", GUILD_ENTERED, Phase::Post));
+        assert!(matches("guild.*", GUILD_ENTERED, Phase::Post));
+        assert!(matches("custom.todo", "custom.todo", Phase::Post));
+        assert!(matches("custom.*", "custom.todo", Phase::Post));
+        assert!(!matches("custom.todo", "custom.other", Phase::Post));
+        assert!(is_custom("custom.todo-list_2"));
+        for bad in [
+            "custom.",
+            "custom.Todo",
+            "custom.a.b",
+            "custom.한글",
+            "quest.created",
+        ] {
+            assert!(!is_custom(bad), "{bad}");
+        }
+        assert!(is_quiet_pattern("custom.*") && is_quiet_pattern(GUILD_ENTERED));
+        assert!(!is_quiet_pattern("guild.*") && !is_quiet_pattern("*"));
+        assert!(std::ptr::eq(intern("custom.x"), intern("custom.x")));
     }
 
     #[test]

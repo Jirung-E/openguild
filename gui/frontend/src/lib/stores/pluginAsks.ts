@@ -5,6 +5,8 @@
 import { writable } from 'svelte/store';
 import { pluginAsksApi, type PluginAsk } from '$lib/api/pluginAsks';
 import { remoteServerUrl } from './remoteServer';
+import { refreshInbox } from './inbox';
+import { showPluginNotice } from './toast';
 
 /** 지금 답을 기다리는 질문 — 앞의 것부터 띄운다. */
 export const pluginAsks = writable<PluginAsk[]>([]);
@@ -40,7 +42,15 @@ export function startPluginAsks(): () => void {
 			try {
 				const got = await Promise.race([pluginAsksApi.wait(current.map((q) => q.id)), switched]);
 				if (got === 'switched') continue;
-				if (running) pluginAsks.set(got);
+				if (!running) continue;
+				// DEV-490: 서버는 이 창이 일으킨 일의 플러그인 알림도 함께 준다. 로컬 앱 · 옛 서버는 질문 목록만.
+				if (Array.isArray(got)) {
+					pluginAsks.set(got);
+				} else {
+					pluginAsks.set(got.asks ?? []);
+					for (const n of got.notices ?? []) showPluginNotice(n.plugin, n.text, n.options);
+					if ((got.notices ?? []).length > 0) void refreshInbox();
+				}
 			} catch {
 				if (running) await Promise.race([sleep(RETRY_MS), switched]);
 			}

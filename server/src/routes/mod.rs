@@ -2,6 +2,7 @@ pub mod admin;
 pub mod attachments;
 pub mod campaigns;
 pub mod comments;
+pub mod events;
 pub mod highlights;
 pub mod library;
 pub mod meta;
@@ -370,6 +371,9 @@ pub fn create_router(store: Store) -> Router {
         .route("/api/notices/dismiss", post(notices::dismiss))
         .route("/api/notices/clear", post(notices::clear))
         .route("/api/plugin-asks", get(plugin_asks::wait))
+        // DEV-489 · DEV-490: 바뀐 일 없이 이벤트 — 커스텀 이벤트 일으키기, 원격 앱 · 웹이 길드에 들어감.
+        .route("/api/events/fire", post(events::fire))
+        .route("/api/events/entered", post(events::entered))
         .route("/api/plugin-asks/{id}", post(plugin_asks::answer))
         // DEV-443: 개인 형광펜 — 대상은 `?target=quest:DEV-001` 처럼.
         .route(

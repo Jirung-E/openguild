@@ -83,7 +83,7 @@ permissions = ["notify"]          # only for notify()/backup()/query()/ask()
 | `post` / `pre` | Event patterns — `quest.created`, `quest.*`, `*.created`, `*`. Exactly one of the two. `pre` runs **before** the mutation: it can block it or change field values, and always waits. Only a few events have a `pre` phase; asking for one that has none is a load error, not a subscription that silently never fires. |
 | `call` / `action` | Exactly one. `call` names a script function; `action` is an `[actions]` name or an action written inline. |
 | `when` | Conditions, all of which must hold: `"change.to" = ["done", "closed"]`. A listed value matches any of them; a field that is itself a list matches if it contains the value. Paths that cannot exist for this line's events are rejected at load. |
-| `with` | Related data the function receives after the event: `subject`, `parent`, `children`, `prereqs`, `campaigns`, `quests`. What is available is decided by the **subject kind** of the event (`openguild plugin events` prints it per event), read straight from `.guild/` files. On an **action line** (no script) the data is also sent to the receiver, under the body's `with` key (`with.subject.title`, `.tags`, `.status`) — so a webhook for `comment.added` knows which quest the comment is on. Lines without `with` send the event as before and read nothing extra. |
+| `with` | Related data the function receives after the event: `subject`, `parent`, `children`, `prereqs`, `campaigns`, `quests`. What is available is decided by the **subject kind** of the event (`openguild event list` prints it per event), read straight from `.guild/` files. On an **action line** (no script) the data is also sent to the receiver, under the body's `with` key (`with.subject.title`, `.tags`, `.status`) — so a webhook for `comment.added` knows which quest the comment is on. Lines without `with` send the event as before and read nothing extra. |
 | `wait` | Wait for this line to finish before the command returns. Off by default — one slow hook must not stall the guild. `pre` lines always wait. The line runs **after** the guild's lock is released, so it may call `openguild` on the same guild. |
 | `id` | Line name, used by screens and error messages, and by other lines' `run_after` / `run_before`. |
 | `command` | A comment command, for a line that watches `comment.added` only: the line runs only when the comment body (trimmed) is exactly this. May use inputs — `"${COMMAND}"`. Declaring it lets Admin → Plugins and `plugin check` warn when two plugins take the same command; a check inside the script cannot be seen. |
@@ -138,11 +138,47 @@ upward search could pick a nested guild. Configured `inputs` also arrive
 as **environment variables** of the child (`$ARCHIVE_DIR`) — a `run` hook has no url or
 header to put them in, and passing a token through `args` would show it in `ps`.
 
-`openguild plugin events` lists every event name — quests, comments, campaigns,
+`openguild event list` lists every event name — quests, comments, campaigns,
 the library, rules, attachments, and the guild's own vocabulary (types, statuses, tag
 definitions) — with each event's subject kind and the `with` names it allows. Comments and
 attachments carry a subject of several possible kinds rather than having separate names per
-document kind, so one subscription covers all of them.
+document kind, so one subscription covers all of them. (`openguild plugin events` is the old
+name of `event list`; it is deprecated and goes away in 0.7.0.)
+
+### Entering the guild, and events you fire yourself
+
+Two events are not changes to the guild:
+
+- **`guild.entered`** — each time the app or the web UI enters the guild: opening it, switching
+  to it, connecting to a remote server, opening the web UI. Moving between screens of the same
+  guild is not entering; going back to the home screen and in again is. `e.via` is `app` or
+  `web`. For a local guild the app's plugins (`scope: gui`) take it; on a remote server the
+  server's plugins (`scope: server`) do, and their `notify` shows in the window that entered.
+  The CLI never raises it (it opens and closes the guild on every command).
+- **Custom events, `custom.<name>`** — the guild never raises them; only
+  `openguild event fire custom.<name> [--data JSON]` does. The data arrives as `e.data`. The
+  command waits for the lines that take it, prints their `notify` text to **stdout**
+  (`plugin: text`, so an agent can read it) and exits 1 if a line failed (`--timeout` seconds,
+  default 30). With `--remote` it fires the server's plugins and prints their notices. The name
+  is `custom.` plus 1–48 lowercase letters, digits, `_` or `-`. Built-in events cannot be fired
+  by hand.
+
+Neither is caught by `*` or `*.verb` — subscribe by name (`guild.entered`, `guild.*`,
+`custom.todo`, `custom.*`). Neither has a `pre` stage. `when` can test `via` / `data.…`.
+
+```toml
+# Show the to-do list when the app enters the guild, and when an agent asks for it.
+scope       = ["gui", "cli"]
+permissions = ["notify", "query"]
+
+[[handlers]]
+    post = ["guild.entered", "custom.todo"]
+    call = "todo"
+```
+
+```bash
+openguild event fire custom.todo     # → todo: 3 open
+```
 
 ### Secrets are rejected as literals
 
@@ -172,7 +208,7 @@ fn on_comment(e, subject) {
 |---|---|
 | `send(name, body)` / `run(name, input)` | Queue an `[actions]` action. The script never sees the url. |
 | `notify(text)` / `backup()` | Ask the guild itself. Must be declared in `permissions`. |
-| `notify(text, #{ seconds, open, comment, icon })` | An app notification with options, all optional. `seconds`: how long it shows (0 = until closed, at most 3600). `open`: the document a click opens (`DEV-001`, `C-003`, `BOOK-002`). `comment`: scroll to that comment number, e.g. `e.comment.id` (needs `open`; not for library documents). `icon: "created"` marks a notice about something new (a new quest) — the card shows a plus-circle instead of the bell. A wrong option is a script error. The CLI and the server only log the text. Every notice, and every plugin failure, is also kept in the guild's inbox (`.guild/notices/`, last 200 / 30 days, not in git) — the app's bell and `openguild notice list` show it from any of them. |
+| `notify(text, #{ seconds, open, comment, icon })` | An app notification with options, all optional. `seconds`: how long it shows (0 = until closed, at most 3600). `open`: the document a click opens (`DEV-001`, `C-003`, `BOOK-002`). `comment`: scroll to that comment number, e.g. `e.comment.id` (needs `open`; not for library documents). `icon: "created"` marks a notice about something new (a new quest) — the card shows a plus-circle instead of the bell. A wrong option is a script error. The CLI prints the text (`event fire` prints it to stdout). The server logs it and sends it to the window whose request caused it (a remote app or web UI shows a card; a remote `event fire` prints it). Every notice, and every plugin failure, is also kept in the guild's inbox (`.guild/notices/`, last 200 / 30 days, not in git) — the app's bell and `openguild notice list` show it from any of them. |
 | `ask(text)` / `ask(text, #{ yes, no, danger })` | Show a yes/no dialog and **wait for the answer**: `true` for yes, `false` otherwise. Must be declared in `permissions` (`ask`). `yes`/`no` are button labels (up to 40 chars), `danger` makes the yes button red and starts focus on no. Where it asks follows where the plugin runs: `gui` — the app window (the first window to answer wins); `cli` — the terminal, `(y/N)`, and no when it is not a terminal (agents, scripts, pipes); `server` — **the window whose request caused the event** (a remote app, the web UI, or a terminal CLI in remote mode). No one to ask means no: a scheduled line, a client that sent no name, a window gone for 40 s. A remote CLI exits when its command ends, so ask from a `pre` line. No answer in 10 minutes is no; waiting does not count against the script time limit. |
 | `query(of, q)` | Read a list from any line's function. Must be declared in `permissions`. `of` is `quest`, `campaign`, `library` or `comment`; `q` is the list query syntax with that list's keys. Returns an array (empty when nothing matches); a bad query throws. The first call in a function picks up files edited outside first. **An item has the same fields as that document in an event**: quests `e.quest` (`id title type status urgency tags created_at updated_at`) plus `desired_due required_due campaign_due comment_count`; campaigns `e.campaign` (`id title status started_at ended_at created_at updated_at`); library `e.book` (`id title path tags created_at updated_at`); comments `e.comment` (`id author body ts parent_id discussion resolved reactions pinned edited_at`) plus `target` — `{ kind, id }`, what `e.target` is on an event. `discussion` and `resolved` are true/false, and `reactions` is a list of `{ emoji, authors }`. The query keys are a separate thing (`start:`, `folder:`, `discussion:unresolved`). A `pre` line sees the guild before the change, `post` and `wait` after it; a `post` line that does not wait may also see later changes, so read that moment's values from `e`. |
 | `config("KEY")` | A value the user configured. `()` when it was never set and has no default — check `v == () \|\| v == ""` before using an optional text value. |
@@ -228,7 +264,8 @@ openguild plugin allow --all --yes    # every plugin present now (later ones sti
 openguild plugin revoke --all         # every plugin present now
 openguild plugin trust --yes          # auto-allow on: new or changed plugins run without asking
 openguild plugin untrust              # auto-allow off: what runs keeps running, later changes ask
-openguild plugin events               # event names, subject kinds, allowed `with`
+openguild event list                  # event names, subject kinds, allowed `with`
+openguild event fire custom.todo      # fire a custom event, print the notices it produced
 openguild plugin check <folder>       # validate before running (exit 1 on errors)
 openguild plugin test <folder>        # run *.test.rhai (exit 1 on failures)
 openguild plugin schema --out plugin.schema.json   # editor autocomplete for plugin.toml

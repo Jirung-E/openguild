@@ -8,9 +8,13 @@
 //!   그 창이 이미 닫혔을 때(한동안 질문을 가지러 오지 않았을 때)다. 못 본 질문에 "예" 로 넘어가지 않는다.
 //! - 답을 너무 오래 안 하면([`MAX_WAIT`]) 아니요.
 //!
+//! DEV-490: 알림(`notify`)도 같은 길로 간다 — 그 일을 일으킨 창의 알림 줄에 쌓이고, 창이 질문을 가지러 올 때
+//! 함께 가져간다([`wait_with_notices`]). 원격 `event fire` 처럼 기다렸다 바로 답하는 요청은 [`take_notices`] 로.
+//! 창이 없거나 닫혔으면 쌓지 않는다(서버 알림함에는 늘 남는다).
+//!
 //! [`CLIENT_HEADER`]: crate::events::origin::CLIENT_HEADER
 
-use super::guild::{AskOptions, Notifier, Stderr};
+use super::guild::{AskOptions, NoticeOptions, Notifier, Stderr};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{Condvar, Mutex};
@@ -32,6 +36,17 @@ pub struct Question {
     pub options: AskOptions,
 }
 
+/// DEV-490: 창에 보낼 알림 하나.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ClientNotice {
+    pub plugin: String,
+    pub text: String,
+    pub options: NoticeOptions,
+}
+
+/// 창 하나에 쌓아 두는 알림의 상한 — 가져가지 않는 창에 끝없이 쌓이지 않게.
+const MAX_NOTICES: usize = 50;
+
 struct Pending {
     client: String,
     question: Question,
@@ -44,6 +59,8 @@ struct Broker {
     pending: HashMap<u64, Pending>,
     /// 창마다 마지막으로 질문을 가지러 온 때.
     seen: HashMap<String, Instant>,
+    /// DEV-490: 창마다 아직 안 가져간 알림.
+    notices: HashMap<String, Vec<ClientNotice>>,
 }
 
 static BROKER: Mutex<Option<Broker>> = Mutex::new(None);
@@ -123,6 +140,8 @@ pub fn touch(client: &str) {
         // 창은 열고 닫힌다 — 이름이 끝없이 쌓이지 않게, 많아지면 닫힌 것을 버린다.
         if b.seen.len() > 256 {
             b.seen.retain(|_, t| now.duration_since(*t) < GONE_AFTER);
+            let seen = &b.seen;
+            b.notices.retain(|c, _| seen.contains_key(c));
         }
         b.seen.insert(client.to_string(), now);
     });
@@ -161,6 +180,55 @@ fn wait_for_within(client: &str, known: &[u64], max: Duration) -> Vec<Question> 
     }
 }
 
+/// DEV-490: `client` 창에 알림을 쌓는다. 창이 없거나 닫혔으면 버리고 `false`.
+pub fn push_notice(client: &str, notice: ClientNotice) -> bool {
+    let pushed = with(|b| {
+        if !alive(b, client, Instant::now()) {
+            return false;
+        }
+        let q = b.notices.entry(client.to_string()).or_default();
+        if q.len() >= MAX_NOTICES {
+            q.remove(0);
+        }
+        q.push(notice);
+        true
+    });
+    if pushed {
+        CHANGED.notify_all();
+    }
+    pushed
+}
+
+/// DEV-490: `client` 창에 쌓인 알림을 가져간다(가져가면 비운다).
+pub fn take_notices(client: &str) -> Vec<ClientNotice> {
+    with(|b| b.notices.remove(client).unwrap_or_default())
+}
+
+/// DEV-490: [`wait_for`] 와 같되 알림도 — 쌓인 알림이 있으면 바로 돌아오고, 가져간 알림은 비운다.
+pub fn wait_with_notices(client: &str, known: &[u64]) -> (Vec<Question>, Vec<ClientNotice>) {
+    wait_with_notices_within(client, known, POLL)
+}
+
+fn wait_with_notices_within(
+    client: &str,
+    known: &[u64],
+    max: Duration,
+) -> (Vec<Question>, Vec<ClientNotice>) {
+    let start = Instant::now();
+    loop {
+        // 질문이 바뀌었거나 알림이 있으면 돌아간다 — 질문 쪽 기다림은 1초씩 끊어 알림을 본다.
+        let left = max.saturating_sub(start.elapsed());
+        let qs = wait_for_within(client, known, left.min(Duration::from_secs(1)));
+        let notices = take_notices(client);
+        let mut sorted: Vec<u64> = known.to_vec();
+        sorted.sort_unstable();
+        let changed = !qs.iter().map(|q| q.id).eq(sorted.iter().copied());
+        if changed || !notices.is_empty() || start.elapsed() >= max {
+            return (qs, notices);
+        }
+    }
+}
+
 /// `client` 창이 답했다. 그 창의 질문이 아니거나 이미 끝났으면 `false`.
 pub fn answer(client: &str, id: u64, yes: bool) -> bool {
     let done = with(|b| match b.pending.get_mut(&id) {
@@ -180,6 +248,28 @@ pub struct Remote;
 impl Notifier for Remote {
     fn notify(&self, plugin: &str, text: &str) -> Result<(), String> {
         Stderr.notify(plugin, text)
+    }
+
+    /// DEV-490: 로그에 남기고, 일으킨 창이 있으면 그 창에도.
+    fn notify_to(
+        &self,
+        plugin: &str,
+        text: &str,
+        options: &NoticeOptions,
+        client: Option<&str>,
+    ) -> Result<(), String> {
+        Stderr.notify(plugin, text)?;
+        if let Some(c) = client {
+            push_notice(
+                c,
+                ClientNotice {
+                    plugin: plugin.to_string(),
+                    text: text.to_string(),
+                    options: options.clone(),
+                },
+            );
+        }
+        Ok(())
     }
 
     fn ask(
@@ -250,6 +340,36 @@ mod tests {
             "끝난 질문이 남았다"
         );
         assert!(!answer(&c, qs[0].id, false), "끝난 질문에 또 답했다");
+    }
+
+    #[test]
+    fn notices_go_to_the_window_that_caused_them() {
+        let c = client("note");
+        let n = |t: &str| ClientNotice {
+            plugin: "p".into(),
+            text: t.into(),
+            options: NoticeOptions::default(),
+        };
+        assert!(
+            !push_notice(&c, n("못 감")),
+            "한 번도 안 온 창에는 쌓지 않는다"
+        );
+        touch(&c);
+        Remote
+            .notify_to("p", "할 일 3건", &NoticeOptions::default(), Some(&c))
+            .unwrap();
+        // 질문을 가지러 온 창이 알림을 함께 가져간다 — 기다리지 않고 바로.
+        let t = Instant::now();
+        let (qs, got) = wait_with_notices_within(&c, &[], Duration::from_secs(5));
+        assert!(qs.is_empty() && t.elapsed() < Duration::from_secs(2));
+        assert_eq!(got, vec![n("할 일 3건")]);
+        assert!(take_notices(&c).is_empty(), "가져간 알림은 비운다");
+        // 다른 창의 것은 안 보인다.
+        let other = client("other");
+        touch(&other);
+        push_notice(&other, n("남의 것"));
+        assert!(take_notices(&c).is_empty());
+        assert_eq!(take_notices(&other).len(), 1);
     }
 
     #[test]

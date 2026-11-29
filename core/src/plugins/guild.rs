@@ -27,7 +27,7 @@ pub trait Notifier: Send + Sync {
     /// `plugin` 이 보낸 한 줄.
     fn notify(&self, plugin: &str, text: &str) -> Result<(), String>;
 
-    /// 표시 시간 · 갈 곳이 있는 알림. 화면이 없는 곳(CLI · 서버)은 글만 남긴다.
+    /// 표시 시간 · 갈 곳이 있는 알림. 화면이 없는 곳(CLI)은 글만 남긴다 — 서버는 [`notify_to`](Self::notify_to) 로 일으킨 창에.
     fn notify_with(
         &self,
         plugin: &str,
@@ -35,6 +35,18 @@ pub trait Notifier: Send + Sync {
         _options: &NoticeOptions,
     ) -> Result<(), String> {
         self.notify(plugin, text)
+    }
+
+    /// DEV-490: 그 일을 일으킨 창(`client`)이 있으면 그 창에도 — 서버만 쓴다(원격으로 붙은 앱 · 웹 · CLI 에
+    /// 보낸다). 앱 · CLI 는 자기 화면 · 터미널이 곧 그 창이라 [`notify_with`](Self::notify_with) 와 같다.
+    fn notify_to(
+        &self,
+        plugin: &str,
+        text: &str,
+        options: &NoticeOptions,
+        _client: Option<&str>,
+    ) -> Result<(), String> {
+        self.notify_with(plugin, text, options)
     }
 
     /// DEV-478: 플러그인이 돌다 실패했다. 화면이 있는 곳만 띄운다 — CLI · 서버는 따로 찍는다.
@@ -276,7 +288,9 @@ impl Delivery for WithGuild {
                     n.comment = options.comment;
                     n.icon = options.icon.clone();
                     self.keep(&n);
-                    return self.notifier.notify_with(name, text, &options);
+                    return self
+                        .notifier
+                        .notify_to(name, text, &options, event.origin.client());
                 }
                 let text = match body {
                     Value::String(s) => s.clone(),
@@ -287,7 +301,12 @@ impl Delivery for WithGuild {
                     Some(name),
                     &text,
                 ));
-                self.notifier.notify(name, &text)
+                self.notifier.notify_to(
+                    name,
+                    &text,
+                    &NoticeOptions::default(),
+                    event.origin.client(),
+                )
             }
             CommandKind::Backup => {
                 let store = self.store.clone();

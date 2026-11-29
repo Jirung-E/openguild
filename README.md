@@ -87,7 +87,7 @@ openguild quest list -q 'status:any(open, in_progress) (tag:ui | due:overdue) -t
 The search page (`/search`) finds across quests, campaigns, library and rules at once. Text search ignores case and spaces — `loginscreen` finds "login screen".
 
 ### Plugins
-Call your own programs when something happens in a guild. A plugin can block a change or alter its values before it lands, or run on a schedule. Definitions live in the guild and are shared, but each machine allows them separately. Examples are in `examples/plugins/`; details in `docs/USAGE.md`.
+Call your own programs when something happens in a guild. A plugin can block a change or alter its values before it lands, run on a schedule, run when the app enters the guild, or run when you ask (`openguild event fire custom.<name>`). Definitions live in the guild and are shared, but each machine allows them separately. Examples are in `examples/plugins/`; details in `docs/USAGE.md`.
 
 ### Working at the same time
 The app, CLI and server can change the same guild at once without losing tags or comments. When two people edit the same body, parts that don't overlap are merged.
@@ -294,7 +294,7 @@ openguild quest list -q 'status:any(open, in_progress) (tag:ui | due:overdue) -t
 검색 페이지(`/search`)에서는 퀘스트 · 캠페인 · 도서관 · 규칙을 한 번에 찾습니다. 글 찾기는 대소문자와 띄어쓰기를 가리지 않습니다 — "알림함" 으로 "알림 함" 도 찾습니다.
 
 ### 플러그인
-길드에서 일이 생기면 내 프로그램을 부릅니다. 바뀌기 전에 막거나 값을 바꿀 수도 있고, 정해 둔 시간마다 돌릴 수도 있습니다. 정의는 길드에 두어 함께 쓰지만, 돌릴지는 기계마다 따로 허용합니다. 예제는 `examples/plugins/`, 자세한 내용은 `docs/USAGE.md` 에 있습니다.
+길드에서 일이 생기면 내 프로그램을 부릅니다. 바뀌기 전에 막거나 값을 바꿀 수도 있고, 정해 둔 시간마다, 앱으로 길드에 들어갈 때, 원할 때(`openguild event fire custom.이름`) 돌릴 수도 있습니다. 정의는 길드에 두어 함께 쓰지만, 돌릴지는 기계마다 따로 허용합니다. 예제는 `examples/plugins/`, 자세한 내용은 `docs/USAGE.md` 에 있습니다.
 
 ### 여럿이 동시에 쓰기
 앱 · CLI · 서버가 같은 길드를 동시에 고쳐도 태그와 댓글이 사라지지 않고, 같은 본문을 둘이 고치면 겹치지 않는 부분은 합칩니다.

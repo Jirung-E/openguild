@@ -819,6 +819,7 @@ pub fn run() {
             commands::clear_notices,
             commands::plugin_notices_ready,
             commands::wait_plugin_asks,
+            commands::fire_guild_entered,
             commands::answer_plugin_ask,
             // DEV-443: 개인 형광펜
             commands::list_highlights,

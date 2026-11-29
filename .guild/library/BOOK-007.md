@@ -3,9 +3,9 @@ book_id = "BOOK-007"
 title = "플러그인 · 이벤트"
 path = "아키텍처/상세"
 created_at = "2026-09-23T11:49:54+09:00"
-updated_at = "2026-11-08T21:52:37+09:00"
+updated_at = "2026-11-30T00:31:47+09:00"
 deleted = false
-version = 5
+version = 6
 +++
 
 # 플러그인 · 이벤트
@@ -47,6 +47,7 @@ graph LR
 - **단계** — `pre`(바뀌기 전, `Store::ask_pre`)와 `post`(바뀐 뒤, `Store::emit_post` /
   `emit_post_failed`). 실패도 같은 이름으로 나가고 `ok` 만 갈린다.
 - **누가 일으켰나** — `events/origin.rs`. 아래 "되돌이 막기".
+- **바뀐 일이 아닌 이벤트** — `guild.entered` 와 `custom.이름`(DEV-489). 변경 지점이 아니라 `events/fire.rs` 가 낸다. 아래 절.
 - **번호** — 바뀐 뒤 이벤트에 그 파일의 `version`(DEV-433). 받는 쪽이 늦게 온 알림을 거르는 데 쓴다.
   `Store::emit` 이 이벤트의 대상으로 파일을 찾아 읽는다 — 변경이 잠금을 쥔 채 내므로 방금 쓴 번호다. 본문과
   댓글은 따로 센다. 번호를 적고 읽는 것은 `repo/version.rs` 한 곳.
@@ -130,6 +131,24 @@ ops 변경 함수
   폴더에 두지 않은 것은 훅이 지우면 몰래 다시 돌기 때문이다.
 - 처음 허용하면 곧 한 번 돈다. 꺼져 있던 동안 놓친 것은 켜질 때 **한 번만** 돈다.
 
+## 바뀐 일 없이 — 들어감 · 커스텀 이벤트 (DEV-489)
+
+길드가 바뀐 것이 아니라 **그 순간**을 알리는 이벤트 둘. 변경 지점(`ops`)이 아니라 `events/fire.rs` 가 만들어 같은 출구로
+보낸다 — 줄 고르기 · `when` · 전달은 다른 이벤트와 같다.
+
+- **`guild.entered`** — 앱 · 웹 화면이 길드에 들어갔다(`e.via` = `app` / `web`). 화면이 옮겨 간 뒤 길드가 바뀌었으면
+  (처음 · 다른 길드 · 원격 서버 · 홈에 나갔다 다시) `POST /api/events/entered` — 로컬이면 앱 명령 `fire_guild_entered`(scope
+  gui), 원격 · 웹이면 서버(scope server, 알림은 그 창으로). 새 창으로 연 문서 창은 안 알린다. CLI 는 내지 않는다 — 명령마다
+  길드를 여닫아 매번 날 것이다. 기다리지 않는다.
+- **`custom.이름`** — 길드는 내지 않고 `openguild event fire` 로만 난다(`e.data` = `--data`). 받은 줄이 끝날 때까지
+  기다린 뒤(`drain`) 알림과 이번에 생긴 문제를 돌려준다 — CLI 는 모은 알림을 stdout 으로, 서버는 `POST /api/events/fire` 의
+  응답으로(이름 없는 요청은 그 요청만의 창 이름을 지어 받는다). **내장 이벤트는 못 일으킨다** — 일어나지 않은 변경을 꾸며
+  막는 줄 · 기록하는 줄을 속일 수 있어서다.
+- **`*` · `*.동사` 에 안 걸린다** — 이름(`guild.*` · `custom.*` 까지)으로만. 바뀐 일을 다 받아 옮기는 플러그인에 갑자기
+  섞이지 않게. `pre` 단계는 없고(적재 때 막는다), 대상(`subject`)이 없어 `with` 도 없다. `when` 은 `via` · `data.…`.
+- 커스텀 이름은 미리 알 수 없어 `names::ALL` 밖이다 — 적재 검사는 모양(`custom.` + 소문자 · 숫자 · `_` · `-`)만 보고,
+  이벤트 이름 자리(`&'static str`)에는 구독하는 줄이 있을 때만 `names::intern` 으로 넣는다.
+
 ## 전달
 
 | | `post` | `run` |
@@ -179,8 +198,8 @@ stdout · stderr 는 CLI 의 표준출력에 섞지 않는다(파이프가 깨�
 | 적재 | **명령마다** 새로 읽는다 | 길드를 열 때 한 번 | 시작할 때 한 번 |
 | 정의가 바뀌면 | 다음 명령에 바로 | 관리 → 플러그인 **[다시 읽기]** (자동 감지 없음). 허용·철회·길드 전환 때도 다시 꽂는다 | `openguild plugin reload --remote …` (서버 기계에서만) |
 | 끝날 때 | 전달을 **2초만** 기다리고 나간다(`OPENGUILD_PLUGIN_DRAIN_MS`). 못 끝내면 경고 — `run` 자식은 부모가 죽어도 혼자 끝낸다 | 계속 산다 | 종료 때 유예 |
-| `notify` 가 가는 곳 | stderr | 앱 알림(`AppNotifier` → `plugin-notify` 이벤트) — 표시 시간(`seconds`, 0 이면 닫을 때까지)과 누르면 열 문서 · 댓글(`open` · `comment`)을 받는다(DEV-477) | stderr |
-| 알림함(DEV-478) | `notify` 와 실패를 `.guild/notices/` 에 적는다(`core/src/notices.rs`) | 같은 파일. 실패는 `plugin-problem` 이벤트로 종을 다시 읽게 한다 — 토스트는 안 띄운다(DEV-381) | 같은 파일 — 원격은 `/api/notices` 로 읽는다 |
+| `notify` 가 가는 곳 | stderr(`event fire` 는 모아 stdout 으로) | 앱 알림(`AppNotifier` → `plugin-notify` 이벤트) — 표시 시간(`seconds`, 0 이면 닫을 때까지)과 누르면 열 문서 · 댓글(`open` · `comment`)을 받는다(DEV-477) | stderr, 그리고 **그 일을 일으킨 창**(DEV-490, `asks::Remote::notify_to`) — 창마다 알림 줄에 쌓여 앱 · 웹은 `GET /api/plugin-asks?notices=1` 로 질문과 함께 가져가 카드로, 원격 `event fire` 는 응답으로 받는다. 창이 없거나 닫혔으면 안 쌓는다 |
+| 알림함(DEV-478) | `notify` 와 실패를 `.guild/notices/` 에 적는다(`core/src/notices.rs`) | 같은 파일. 실패는 `plugin-problem` 이벤트로 빨간 실패 카드를 띄우고 종을 다시 읽게 한다(BUG-407 — DEV-381 · DEV-478 때는 시끄럽다고 카드를 안 띄웠는데, 실패를 모르고 지나갔다) | 같은 파일 — 원격은 `/api/notices` 로 읽는다 |
 | `ask()` 가 묻는 곳(DEV-479) | 터미널이면 `(y/N)`(`guild::Terminal`), 아니면 아니요 | 앱 창 — 같은 중계(`plugins::asks`)에 이 앱 이름으로 묻고, 화면이 `wait_plugin_asks` 로 가져가 먼저 답한 창의 답을 쓴다 | **그 일을 일으킨 창** — 요청의 `x-openguild-client` 가 이벤트 `origin` 에 실리고, 그 창이 `GET /api/plugin-asks`(바뀔 때까지 최대 25초)로 가져가 `POST /api/plugin-asks/{id}` 로 답한다. 원격 CLI 는 명령 동안 뒤에서 가져와 터미널에서 묻는다 |
 | 시간마다 도는 줄 | 안 돈다 | 30초마다 확인 | 30초마다 확인 |
 | 동의 받는 곳 | `plugin allow` | 관리 → 플러그인 | 받지 않는다(그 기계의 CLI) |
@@ -216,6 +235,7 @@ stdout · stderr 는 CLI 의 표준출력에 섞지 않는다(파이프가 깨�
 | `payload.rs` | 공개 모양 |
 | `catalog.rs` | 내부 변경 ↔ 공개 이벤트 대조표, 누락 검사 |
 | `origin.rs` | 체인 — 되돌이 막기 |
+| `fire.rs` | 바뀐 일 없이 내는 이벤트 — `guild.entered` · `custom.이름` (DEV-489) |
 | `tests.rs` | 이벤트가 **실제 변경에서** 나오는지 |
 
 **`core/src/plugins/`**
@@ -243,4 +263,5 @@ stdout · stderr 는 CLI 의 표준출력에 섞지 않는다(파이프가 깨�
 
 **입구 쪽** — `cli/src/main.rs` 의 `install_plugins_for_cli` · drain, `gui/src/lib.rs` 의
 `install_plugins_for_gui` · `AppNotifier`, `gui/src/commands.rs` 의 `plugin_*` 명령,
-`server/src/main.rs` 의 적재와 `routes/meta.rs` 의 `reload_plugins`.
+`server/src/main.rs` 의 적재와 `routes/meta.rs` 의 `reload_plugins`, `routes/events.rs`(들어감 · `event fire`)와
+`routes/plugin_asks.rs`(질문 · 창으로 가는 알림), CLI 의 `handle_event`(`event list` · `event fire`).

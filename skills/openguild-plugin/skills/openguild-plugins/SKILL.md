@@ -55,17 +55,24 @@ Ask, or infer from what they said:
     refuse with a reason or rewrite field values, and it **always waits**, so
     the person feels its cost. Only some events have a `pre` phase; asking for
     one that has none is a load error, not a silent no-op. Check with
-    `openguild plugin events`.
+    `openguild event list`.
 - **Where the plugin lives.**
   - `.guild/plugins/` — it belongs to this guild and teammates get it by `git pull`.
   - A **source** folder — it is the user's own (a personal notifier, a backup
     copier) or they want it in several guilds. Nothing is committed; each guild
     that wants it runs `openguild plugin add <name>`. Editing the source changes
     every guild that uses it at once.
-- **Which event.** Run `openguild plugin events` for the list — it also prints
+- **Which event.** Run `openguild event list` for the list — it also prints
   each event's subject kind and the `with` names it allows. If nothing fits, say
   so; inventing a name fails the load, which is better than a plugin that never
   fires, but it still means the request cannot be met as asked.
+  - "When I open the guild in the app" → `guild.entered` (the app or web UI
+    entering the guild; `e.via` is `app` / `web`; the CLI never raises it).
+  - "When I (or an agent) ask for it" → a custom event `custom.<name>`, fired with
+    `openguild event fire custom.<name>`; the command waits and prints the
+    plugin's `notify` text to stdout. Pair the two for "show it when I open the
+    app, and let the agent pull it from the CLI" (`scope = ["gui", "cli"]`).
+  - Neither is caught by `*`; subscribe by name.
 - **Which machine.** `scope` is required and has no default:
   - `cli` — their terminal. Fires on `openguild quest move …`, batch scripts, CI.
   - `gui` — the desktop app only. Right for anything that interrupts a person
@@ -532,7 +539,8 @@ In this order:
 4. Did `when` reject it, or did the script return early? Loosen the condition
    temporarily.
 5. Is the event name right, and does it have the phase you asked for?
-   `openguild plugin events`.
+   `openguild event list`. For a custom event, `openguild event fire custom.<name>`
+   says when no plugin took it.
 6. Is a long-running app or server still using the old definition? They load
    once at startup — reload (Admin → Plugins → Reload, or
    `openguild plugin reload --remote …` on the server's machine).
@@ -558,5 +566,6 @@ In this order:
   - `claude-session` — a **comment command** (`pre` + `command`): `/session` opens a terminal, with tests
   - `overdue-digest` — a **timed line** (`every` + `query()`), `notify` in the app, with tests
   - `examples/plugins/README.md` — read this before writing one from scratch
-- `openguild plugin events` for event names, phases and `with` names;
+- `openguild event list` for event names, phases and `with` names
+  (`plugin events` is its deprecated old name, removed in 0.7.0);
   `openguild plugin --help` for commands.

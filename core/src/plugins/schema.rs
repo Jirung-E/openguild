@@ -230,11 +230,20 @@ pub fn plugin_schema() -> Value {
             },
             // 이름은 `quest.*` 처럼 별표로도 쓸 수 있으므로 **enum 이 아니라** 목록 + 자유 문자열이다.
             // 편집기는 `examples` 를 자동 완성으로 띄운다.
-            "postEvent": { "type": "string", "examples": crate::events::names::ALL },
+            "postEvent": { "type": "string", "examples": post_event_examples() },
             "preEvent": { "type": "string", "examples": crate::events::names::PRE_CAPABLE },
             "with": { "type": "string", "enum": with_names() }
         }
     })
+}
+
+/// 바뀐 뒤(post) 이벤트 이름 — 바뀐 일 전부, 그리고 들어감 · 커스텀(DEV-489, 커스텀은 `custom.*` 로 보인다).
+fn post_event_examples() -> Vec<&'static str> {
+    use crate::events::names;
+    let mut v: Vec<&'static str> = names::ALL.to_vec();
+    v.extend(names::LIFECYCLE);
+    v.push("custom.*");
+    v
 }
 
 /// 줄이 받을 수 있는 것 전부(대상 종류들의 합집합).
@@ -264,7 +273,11 @@ mod tests {
     fn the_schema_carries_this_versions_lists() {
         let s = plugin_schema();
         let ex = s["$defs"]["postEvent"]["examples"].as_array().unwrap();
-        assert_eq!(ex.len(), crate::events::names::ALL.len());
+        assert_eq!(
+            ex.len(),
+            crate::events::names::ALL.len() + crate::events::names::LIFECYCLE.len() + 1
+        );
+        assert!(ex.iter().any(|v| v == "guild.entered") && ex.iter().any(|v| v == "custom.*"));
         assert!(ex.iter().any(|v| v == "quest.status_changed"));
         let pre = s["$defs"]["preEvent"]["examples"].as_array().unwrap();
         assert_eq!(pre.len(), crate::events::names::PRE_CAPABLE.len());

@@ -511,6 +511,10 @@ function routeToInvoke(req: ApiCall): { cmd: string; args: Record<string, unknow
 	if (method === 'POST' && pathOnly === '/api/notices/seen') {
 		return { cmd: 'mark_notices_seen', args: { at: (body as { at: string }).at } };
 	}
+	// ───── DEV-489: 길드에 들어감 — 서버의 /api/events/entered 와 짝 ─────
+	if (method === 'POST' && pathOnly === '/api/events/entered') {
+		return { cmd: 'fire_guild_entered', args: { via: (body as { via: string }).via } };
+	}
 	// ───── DEV-479: 플러그인 확인 창 — 서버의 /api/plugin-asks 와 짝 ─────
 	if (method === 'GET' && pathOnly === '/api/plugin-asks') {
 		const known = (query.get('known') ?? '')

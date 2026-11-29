@@ -352,7 +352,9 @@
         "tag.defined",
         "tag.deleted",
         "worklog.note_changed",
-        "backup.created"
+        "backup.created",
+        "guild.entered",
+        "custom.*"
       ],
       "type": "string"
     },

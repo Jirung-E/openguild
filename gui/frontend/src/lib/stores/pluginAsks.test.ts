@@ -10,6 +10,7 @@ vi.mock('$lib/api/pluginAsks', () => ({ pluginAsksApi: api }));
 
 import { pluginAsks, startPluginAsks } from './pluginAsks';
 import { setRemoteServerUrl } from './remoteServer';
+import { notifications } from './toast';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -35,6 +36,25 @@ describe('startPluginAsks', () => {
 		// 새 곳에서 곧바로 다시 가져와 질문을 받았다(그 뒤 다음 기다림이 이어진다).
 		expect(api.wait.mock.calls.length).toBeGreaterThanOrEqual(2);
 		expect(get(pluginAsks)).toEqual([q]);
+		stop();
+	});
+
+	it('서버가 함께 준 플러그인 알림을 카드로 띄운다 — DEV-490', async () => {
+		notifications.set([]);
+		const q = { id: 9, plugin: 'asker', text: '?', options: {} };
+		api.wait.mockImplementationOnce(async () => ({
+			asks: [q],
+			notices: [{ plugin: 'todo', text: '할 일 3건', options: { open: 'DEV-001' } }]
+		}));
+		api.wait.mockImplementation(() => new Promise(() => {}));
+		const stop = startPluginAsks();
+		await flush();
+		await flush();
+		expect(get(pluginAsks)).toEqual([q]);
+		const shown = get(notifications).map((n) =>
+			n.kind === 'toast' ? [n.plugin, n.text, n.href] : []
+		);
+		expect(shown).toEqual([['todo', '할 일 3건', '/quests/DEV-001']]);
 		stop();
 	});
 });

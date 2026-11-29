@@ -27,6 +27,7 @@
 //! 쓰지 않는 사용자와 기존 테스트가 비용을 치르지 않는다.
 
 pub mod catalog;
+pub mod fire;
 pub mod names;
 pub mod origin;
 pub mod payload;
@@ -117,6 +118,9 @@ pub fn payload_roots_of(name: &str) -> &'static [&'static str] {
         Some("tag") => &["tag"],
         Some("worklog") => &["date", "note", "change"],
         Some("backup") => &["path", "timestamp", "size_bytes", "automatic"],
+        // DEV-489: 들어감 — 누가(`app` / `web`). 커스텀 — `event fire --data` 로 실려 온 값.
+        Some("guild") => &["via"],
+        Some("custom") => &["data"],
         _ => &[],
     }
 }

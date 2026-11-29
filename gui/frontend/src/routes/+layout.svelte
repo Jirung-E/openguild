@@ -61,6 +61,7 @@
 	import { initFonts } from '$lib/stores/fontSettings';
 	// REQ-018: 페이지 내 검색 (Ctrl/Cmd+F).
 	import FindBar from '$lib/components/FindBar.svelte';
+	import { noteGuildEntered } from '$lib/stores/guildEntered';
 	import { FIND_PARAM, isFindablePath } from '$lib/utils/find-in-page';
 	import { hdrLimit, applyHdrLimitToDocument } from '$lib/stores/hdrSettings';
 	import { contentWidth, contentWidthCss } from '$lib/stores/contentWidth';
@@ -346,6 +347,8 @@
 		if (!$isChildWindow) recordRecentDocHref(href);
 	}
 	afterNavigate(trackRecentDoc);
+	// DEV-489: 길드에 들어갔으면 플러그인에 알린다(`guild.entered`) — 같은 길드 안의 이동은 거른다.
+	afterNavigate(() => void noteGuildEntered($page.url.pathname));
 	onMount(trackRecentDoc);
 	// DEV-468: 메인 창은 자식 창이 알린 문서를 받는다.
 	onMount(() => {

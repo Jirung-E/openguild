@@ -1510,7 +1510,22 @@ fn validate_handlers(def: &PluginDef) -> AppResult<()> {
                 Phase::Pre => ev::PRE_CAPABLE,
                 Phase::Post => ev::ALL,
             };
-            if !candidates.iter().any(|n| ev::matches(&full, n, phase)) {
+            // DEV-489: 들어감 · 커스텀(`custom.이름` · `custom.*`)도 있는 이벤트다 — 커스텀은 미리 알 수 없다.
+            let quiet = phase == Phase::Post
+                && (ev::is_quiet_pattern(pat)
+                    || ev::LIFECYCLE.iter().any(|n| ev::matches(pat, n, phase)));
+            if !quiet && !candidates.iter().any(|n| ev::matches(&full, n, phase)) {
+                if phase == Phase::Pre
+                    && (ev::is_quiet_pattern(pat)
+                        || ev::LIFECYCLE
+                            .iter()
+                            .any(|n| ev::matches(pat, n, Phase::Post)))
+                {
+                    return bad(crate::tf!(
+                        "{who}: `{pat}` 은 바뀐 일이 아니라 바뀌기 전(pre) 단계가 없습니다 — `post` 에 적으세요",
+                        "{who}: `{pat}` is not a change, so it has no before-change (pre) stage — put it in `post`"
+                    ));
+                }
                 if phase == Phase::Pre && ev::ALL.iter().any(|n| ev::matches(pat, n, Phase::Post)) {
                     // DEV-381: 이름은 맞는데 그 이벤트가 바뀌기 전 단계를 안 내는 경우.
                     return bad(crate::tf!(
@@ -1520,8 +1535,8 @@ fn validate_handlers(def: &PluginDef) -> AppResult<()> {
                     ));
                 }
                 return bad(crate::tf!(
-                    "{who}: `{pat}` 는 어떤 이벤트와도 맞지 않습니다 — `openguild plugin events` 로 이름을 확인하세요",
-                    "{who}: `{pat}` matches no event — check the names with `openguild plugin events`"
+                    "{who}: `{pat}` 는 어떤 이벤트와도 맞지 않습니다 — `openguild event list` 로 이름을 확인하세요",
+                    "{who}: `{pat}` matches no event — check the names with `openguild event list`"
                 ));
             }
         }

@@ -5267,3 +5267,98 @@ async fn a_server_plugin_asks_the_window_that_caused_it() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// DEV-489 · DEV-490: 커스텀 이벤트를 원격으로 일으키면 서버 플러그인의 알림이 응답으로 오고, 앱 · 웹이 들어가면
+/// 그 창이 질문을 가지러 올 때 알림을 함께 받는다(`notices=1`). 내장 이벤트는 일으킬 수 없다.
+#[tokio::test]
+async fn fired_and_entered_events_bring_server_notices_back_to_the_window() {
+    use openguild_core::events::origin::CLIENT_HEADER;
+    let ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("og-srv-fire-{ns}"));
+    let home = std::env::temp_dir().join(format!("og-srv-fire-home-{ns}"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    openguild_core::repo::seed_guild_dir(&dir).unwrap();
+    let d = dir.join(".guild/plugins/todo");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(
+        d.join("plugin.toml"),
+        "name = \"todo\"\nscope = [\"server\"]\nscripts = [\"main.rhai\"]\npermissions = [\"notify\"]\n\n[[handlers]]\npost = [\"guild.entered\", \"custom.todo\"]\ncall = \"show\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("main.rhai"),
+        "fn show(e) { let who = if e.event == \"guild.entered\" { e.via } else { e.data.who }; notify(`할 일 — ${who}`, #{ open: \"DEV-001\" }); }",
+    )
+    .unwrap();
+    let store = openguild_core::Store::open(&dir).await.unwrap();
+    let loaded = {
+        let _guard = HOME_LOCK.lock().await;
+        unsafe { std::env::set_var("OPENGUILD_HOME", &home) };
+        openguild_core::plugins::consent::enable_auto_allow(&dir).unwrap();
+        let loaded = store.install_plugins(
+            openguild_core::plugins::Scope::Server,
+            std::sync::Arc::new(openguild_core::plugins::runtime::DropDelivery),
+        );
+        unsafe { std::env::remove_var("OPENGUILD_HOME") };
+        loaded
+    };
+    assert_eq!(loaded.active.len(), 1, "{:?}", loaded.errors);
+    let app = routes::create_router(store);
+
+    // 원격 `event fire` — 창 이름이 없어도(에이전트) 알림이 응답으로 온다.
+    let (st, r) = post(
+        app.clone(),
+        "/api/events/fire",
+        json!({ "name": "custom.todo", "data": { "who": "에이전트" } }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(
+        (r["listened"].clone(), r["finished"].clone()),
+        (json!(true), json!(true))
+    );
+    assert_eq!(r["notices"][0]["text"], "할 일 — 에이전트");
+    assert_eq!(r["notices"][0]["options"]["open"], "DEV-001");
+    let (st, _) = post(
+        app.clone(),
+        "/api/events/fire",
+        json!({ "name": "quest.created" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "내장 이벤트는 일으킬 수 없다");
+
+    // 웹 창이 들어갔다 — 그 창의 다음 질문 가져오기에 알림이 함께 온다. 다른 창에는 안 간다.
+    let send = |req: axum::http::request::Builder, body: Body| {
+        let app = app.clone();
+        async move {
+            let res = app.oneshot(req.body(body).unwrap()).await.unwrap();
+            let st = res.status();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            (
+                st,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let (st, _) = send(
+        Request::post("/api/events/entered")
+            .header("content-type", "application/json")
+            .header(CLIENT_HEADER, "c-web"),
+        Body::from(json!({ "via": "web" }).to_string()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, got) = send(
+        Request::get("/api/plugin-asks?known=&notices=1").header(CLIENT_HEADER, "c-web"),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(got["asks"], json!([]));
+    assert_eq!(got["notices"][0]["text"], "할 일 — web");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&home);
+}

@@ -130,6 +130,18 @@ fn allowed_roots(patterns: &[String], phase: crate::events::Phase) -> Vec<&'stat
         Phase::Post => names::ALL,
     };
     let mut out: Vec<&'static str> = Vec::new();
+    // DEV-489: 들어감 · 커스텀은 목록에 없는(커스텀은 미리 알 수 없는) 이름이라 패턴에서 바로 본다.
+    if phase == Phase::Post {
+        for p in patterns {
+            if names::is_quiet_pattern(p) || p == "guild.*" {
+                for r in crate::events::payload_roots_of(p) {
+                    if !out.contains(r) {
+                        out.push(r);
+                    }
+                }
+            }
+        }
+    }
     for n in candidates {
         let hit = patterns.iter().any(|p| {
             let full = match phase {
