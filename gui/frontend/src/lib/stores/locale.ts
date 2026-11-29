@@ -1495,12 +1495,12 @@ const DICT: Record<string, { ko: string; en: string }> = {
 		en: 'when it was edited — date or time (>=2026-11-01T10:00) comparison'
 	},
 	'query.helpTitle': {
-		ko: '제목만 — 부분일치, =값 은 완전일치, * · /정규식/',
-		en: 'title only — contains; =value matches exactly; * and /regex/'
+		ko: '제목만 — 부분일치(띄어쓰기 무시), =값 은 완전일치, * · /정규식/',
+		en: 'title only — contains (spaces ignored); =value matches exactly; * and /regex/'
 	},
 	'query.helpBody': {
-		ko: '본문만 — 부분일치, =값 은 완전일치, * · /정규식/',
-		en: 'body only — contains; =value matches exactly; * and /regex/'
+		ko: '본문만 — 부분일치(띄어쓰기 무시), =값 은 완전일치, * · /정규식/',
+		en: 'body only — contains (spaces ignored); =value matches exactly; * and /regex/'
 	},
 	'filter.queryHelpDue': {
 		ko: '유효 기한(필수 기한 · 진행 중 캠페인의 끝 날 중 이른 것) — overdue · none · 날짜 비교',

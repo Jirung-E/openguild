@@ -27,6 +27,7 @@
 	import { locale, t } from '$lib/stores/locale';
 	import { showToast } from '$lib/stores/toast';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import { looseIncludes } from '$lib/utils/loose-match';
 
 	type Kind = 'quest' | 'rule' | 'book';
 	interface Doc {
@@ -152,9 +153,7 @@
 	const shown = $derived.by(() => {
 		const q = filter.trim().toLowerCase();
 		if (!q) return rows;
-		return rows.filter(
-			(r) => r.tag.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)
-		);
+		return rows.filter((r) => looseIncludes(r.tag, q) || looseIncludes(r.description, q));
 	});
 
 	function toggle(tag: string) {

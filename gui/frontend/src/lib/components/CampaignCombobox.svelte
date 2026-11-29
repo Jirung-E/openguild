@@ -8,6 +8,7 @@
 	import type { Campaign } from '$lib/types';
 	import Combobox from './Combobox.svelte';
 	import { locale, t } from '$lib/stores/locale';
+	import { looseIncludes } from '$lib/utils/loose-match';
 
 	let {
 		campaigns,
@@ -29,7 +30,7 @@
 <Combobox
 	items={campaigns}
 	key={(c) => c.id}
-	matches={(c, s) => c.campaign_slug.toLowerCase().includes(s) || c.title.toLowerCase().includes(s)}
+	matches={(c, s) => c.campaign_slug.toLowerCase().includes(s) || looseIncludes(c.title, s)}
 	placeholder={placeholder ?? t('combobox.campaignPlaceholder', $locale)}
 	title={(c) => c.title}
 	testid="campaign-combobox"

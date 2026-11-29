@@ -509,7 +509,7 @@ pub async fn list_quests(
         .map(|tok| {
             per_doc
                 .iter()
-                .filter(|(_, names)| names.iter().any(|n| n.to_lowercase().contains(tok)))
+                .filter(|(_, names)| names.iter().any(|n| crate::loose::contains(n, tok)))
                 .map(|(slug, _)| slug.clone())
                 .collect()
         })

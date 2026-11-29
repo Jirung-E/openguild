@@ -84,7 +84,7 @@ Filter any list with one line of query. The quest, board, campaign and library s
 openguild quest list -q 'status:any(open, in_progress) (tag:ui | due:overdue) -tag:wip'
 ```
 
-The search page (`/search`) finds across quests, campaigns, library and rules at once.
+The search page (`/search`) finds across quests, campaigns, library and rules at once. Text search ignores case and spaces — `loginscreen` finds "login screen".
 
 ### Plugins
 Call your own programs when something happens in a guild. A plugin can block a change or alter its values before it lands, or run on a schedule. Definitions live in the guild and are shared, but each machine allows them separately. Examples are in `examples/plugins/`; details in `docs/USAGE.md`.
@@ -291,7 +291,7 @@ openguild-server --version
 openguild quest list -q 'status:any(open, in_progress) (tag:ui | due:overdue) -tag:wip'
 ```
 
-검색 페이지(`/search`)에서는 퀘스트 · 캠페인 · 도서관 · 규칙을 한 번에 찾습니다.
+검색 페이지(`/search`)에서는 퀘스트 · 캠페인 · 도서관 · 규칙을 한 번에 찾습니다. 글 찾기는 대소문자와 띄어쓰기를 가리지 않습니다 — "알림함" 으로 "알림 함" 도 찾습니다.
 
 ### 플러그인
 길드에서 일이 생기면 내 프로그램을 부릅니다. 바뀌기 전에 막거나 값을 바꿀 수도 있고, 정해 둔 시간마다 돌릴 수도 있습니다. 정의는 길드에 두어 함께 쓰지만, 돌릴지는 기계마다 따로 허용합니다. 예제는 `examples/plugins/`, 자세한 내용은 `docs/USAGE.md` 에 있습니다.

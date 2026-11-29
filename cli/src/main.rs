@@ -275,7 +275,7 @@ enum Command {
         since: Option<String>,
         #[arg(long, help = tf!("이 시각 이전 작성분만.", "Only entries created before this time."))]
         until: Option<String>,
-        #[arg(long, help = tf!("body 부분 일치 (대소문자 무시).", "Partial match on body (case-insensitive)."))]
+        #[arg(long, help = tf!("body 부분 일치 (대소문자 · 띄어쓰기 무시).", "Partial match on body (ignores case and spaces)."))]
         grep: Option<String>,
         #[arg(long, help = tf!("토론(discussion) 댓글만 (quest 전용 플래그 — campaign 댓글 제외됨).", "Discussion comments only (quest-only flag — excludes campaign comments)."))]
         discussion: bool,
@@ -543,7 +543,7 @@ enum QuestCmd {
         has_child: bool,
         #[arg(long = "no-child", help = tf!("자식 quest 가 없는 leaf quest 만.", "Only leaf quests (no child quests)."))]
         no_child: bool,
-        #[arg(long, help = tf!("title / description 부분 일치 검색. 공백 split AND.", "Partial match on title / description. Space-separated tokens are AND'd."))]
+        #[arg(long, help = tf!("title / description 부분 일치 검색(대소문자 · 띄어쓰기 무시). 공백 split AND.", "Partial match on title / description (ignores case and spaces). Space-separated tokens are AND'd."))]
         search: Option<String>,
         #[arg(long = "title-only", help = tf!("search 검색을 title 만으로 제한. description 제외.", "Limit `search` to title only, excluding description."))]
         title_only: bool,
@@ -597,8 +597,8 @@ enum QuestCmd {
               help = tf!("정렬된 표(헤더 + 컬럼 정렬)로 출력 — 사람용. --json/--tree 와 상호배타.", "Aligned table output (header + columns) — for humans. Mutually exclusive with --json/--tree."))]
         table: bool,
     },
-    #[command(about = tf!("퀘스트 검색 — title / description / slug 부분 일치 (공백 split AND). 사실상 `list --search` 의 별칭이지만 발견성을 위해 단독 명령으로 노출.",
-                          "Quest search — partial match on title/description/slug (space-separated AND). Effectively an alias for `list --search`, exposed as its own command for discoverability."))]
+    #[command(about = tf!("퀘스트 검색 — title / description / slug 부분 일치 (대소문자 · 띄어쓰기 무시, 공백 split AND). 사실상 `list --search` 의 별칭이지만 발견성을 위해 단독 명령으로 노출.",
+                          "Quest search — partial match on title/description/slug (ignores case and spaces; space-separated AND). Effectively an alias for `list --search`, exposed as its own command for discoverability."))]
     Search {
         #[arg(help = tf!("검색 키워드. 다중 토큰은 공백 구분 (AND).", "Search keyword(s). Multiple tokens are space-separated (AND)."))]
         query: String,
@@ -855,7 +855,7 @@ enum CommentCmd {
         top_only: bool,
         #[arg(long = "reply-to", help = tf!("특정 entry 의 답글만.", "Only replies to a specific entry."))]
         reply_to: Option<u64>,
-        #[arg(long, help = tf!("body 부분 일치 (대소문자 무시).", "Partial match on body (case-insensitive)."))]
+        #[arg(long, help = tf!("body 부분 일치 (대소문자 · 띄어쓰기 무시).", "Partial match on body (ignores case and spaces)."))]
         grep: Option<String>,
         #[arg(long, help = tf!("토론(discussion) 댓글만.", "Discussion comments only."))]
         discussion: bool,
@@ -5378,8 +5378,8 @@ fn run_comment_cmd(c: &Backend, scope: CommentScope, sub: CommentCmd, json: bool
                 entries.retain(|e| e.parent_id == Some(p));
             }
             if let Some(g) = &grep {
-                let needle = g.to_lowercase();
-                entries.retain(|e| e.body.to_lowercase().contains(&needle));
+                // BUG-404: 다른 검색과 같이 띄어쓰기 · 대소문자를 가리지 않는다.
+                entries.retain(|e| openguild_core::loose::contains(&e.body, g));
             }
             // DEV-221: 최신순 + 개수 제한 (필터 적용 후).
             if reverse {

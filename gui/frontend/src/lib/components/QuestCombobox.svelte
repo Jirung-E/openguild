@@ -10,6 +10,7 @@
 	import { locale, t } from '$lib/stores/locale';
 	// DEV-015: status 표시 이름 — 언어 반응.
 	import { questStatusLabel } from '$lib/utils/status-label';
+	import { looseIncludes } from '$lib/utils/loose-match';
 
 	let {
 		quests,
@@ -27,7 +28,7 @@
 <Combobox
 	items={quests}
 	key={(q) => q.id}
-	matches={(q, s) => q.quest_id.toLowerCase().includes(s) || q.title.toLowerCase().includes(s)}
+	matches={(q, s) => q.quest_id.toLowerCase().includes(s) || looseIncludes(q.title, s)}
 	placeholder={placeholder ?? t('combobox.questPlaceholder', $locale)}
 	title={(q) => q.title}
 	testid="quest-combobox"

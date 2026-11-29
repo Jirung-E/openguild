@@ -218,7 +218,8 @@ openguild quest list [--status open,in_progress] [--type DEV,BUG] [--urgency 1-2
 openguild comments -q 'author:claude discussion:unresolved'   # every comment in the guild (reference/comments.md)
 openguild search <words...> [--in body,comment,attachment,memo] [--limit N] [--json]
                                                  # every kind at once (quest/campaign/library/rule) — body, comments,
-                                                 # attachment names; says where it matched + an excerpt. Tokens are ANDed;
+                                                 # attachment names; says where it matched + an excerpt. Tokens are ANDed and
+                                                 # ignore spaces and case (`알림함` finds `알림 함`);
                                                  # a `/regex/` token is a case-insensitive regex. Memos only with --in memo.
 openguild quest show <slug>                      # summary: id/title/status/urgency + relations
 openguild quest show <slug> --full               # everything (body, relations, tags, due)

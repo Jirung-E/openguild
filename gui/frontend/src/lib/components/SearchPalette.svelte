@@ -13,6 +13,7 @@
   본문 미리보기는 선택 시점에 상세 API 로 지연 로드.
 -->
 <script lang="ts">
+	import { looseIncludes } from '$lib/utils/loose-match';
 	// DEV-454: 글자 아이콘 대신 SVG.
 	import Icon from './Icon.svelte';
 	import { onMount, onDestroy } from 'svelte';
@@ -401,7 +402,7 @@
 		if (term.startsWith('#')) {
 			const tag = term.slice(1).toLowerCase();
 			if (!tag) return pool.filter((i) => i.tags.length > 0);
-			return pool.filter((i) => i.tags.some((tg) => tg.toLowerCase().includes(tag)));
+			return pool.filter((i) => i.tags.some((tg) => looseIncludes(tg, tag)));
 		}
 		const q = term.toLowerCase();
 		// REQ-040: `/…/` 는 정규식(강화 검색 · 쿼리와 같다). JS 가 못 읽으면 아무것도 안 맞는다 — 넓게 켜면 서버가 판단한다.
