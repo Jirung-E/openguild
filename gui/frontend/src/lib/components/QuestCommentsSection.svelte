@@ -1182,8 +1182,6 @@
 					defaultHeight={160}
 				/>
 			{:else}
-				<!-- 팝업이 아닐 때는 위에도 손잡이 — 위로 끌면 커진다. -->
-				<SizeGrip edge="top" target={replyBodyEl ?? undefined} />
 				<textarea
 					use:focusOnMount
 					use:tabInsert
@@ -1703,8 +1701,6 @@
 							defaultHeight={160}
 						/>
 					{:else}
-						<!-- 팝업이 아닐 때는 위에도 손잡이 — 위로 끌면 커진다. -->
-						<SizeGrip edge="top" target={newBodyEl ?? undefined} />
 						<textarea
 							use:tabInsert
 							use:textareaAttach={{

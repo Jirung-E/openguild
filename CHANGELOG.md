@@ -26,10 +26,10 @@ Keep a Changelog 형식. 날짜는 로컬(KST) 기준.
 - 커스텀 이벤트 `custom.이름` 과 `openguild event fire custom.이름 [--data JSON] [--timeout 초]` — 받은 줄이 끝날 때까지 기다리고 플러그인의 `notify` 글을 표준 출력으로 찍는다. 실패하면 종료 코드 1. `--remote` 면 서버의 플러그인을 일으킨다. 둘 다 `*` 로는 안 잡히고 이름으로 구독한다 (DEV-489)
 - `openguild event list` — 구독할 수 있는 이벤트 목록 (DEV-489)
 - 페이지 안 찾기에서 `#번호` 로 그 댓글로 바로 간다 (DEV-488)
-- 댓글 · 메모 입력란의 크기 손잡이가 위아래 둘 다 있다 — 팝업일 때는 지금처럼 위에만 (DEV-487)
 
 ### Changed
 
+- 크기 손잡이를 끌다가 화면 바닥에 닿으면 상자가 계속 커지며 화면이 따라 내려간다 — 더 내릴 자리가 없어도 위로 늘어난다. 바닥에 깊이 댈수록 빠르다 (DEV-487)
 - 검색이 대소문자에 더해 띄어쓰기도 가리지 않는다 — 목록 검색, 검색 팔레트, 문서 검색, 페이지 안 찾기(접힌 댓글 펼치기 포함), 퀘스트 · 캠페인 고르기 칸, 태그 거르기, CLI `search` · `quest list --search` · `comments --grep` · `quest comment list --grep`, 쿼리의 `title:` · `body:` 부분일치. `=값` 완전일치와 `*` 는 그대로 (BUG-404)
 - 원격 서버에서 도는 플러그인의 `notify` 가 그 일을 일으킨 창(원격으로 붙은 앱 · 웹 · CLI)에도 간다 — 앱 · 웹은 알림 카드로, 원격 `event fire` 는 출력으로 (DEV-490)
 - `openguild plugin events` 는 `openguild event list` 의 옛 이름이 됐다 — 쓰면 경고가 나오고, 0.7.0 에서 없어진다 (DEV-489)

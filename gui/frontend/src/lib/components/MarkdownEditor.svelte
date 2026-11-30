@@ -463,8 +463,6 @@
 	});
 </script>
 
-<!-- 댓글 · 메모 입력란은 팝업이 아닐 때 위에도 손잡이 — 위로 끌면 커진다(다른 편집기에서는 안 보인다). -->
-<SizeGrip edge="top" target={container} min={dock?.docked() ? 4 : (minHeightRem ?? 10)} />
 <!-- CodeMirror 가 div 안에 편집 영역을 동적으로 생성. -->
 <div
 	class="editor-wrap"

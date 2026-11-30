@@ -2,7 +2,7 @@
 // 무시하고 안드로이드 크롬은 손가락으로 안 끌린다. 직접 둔 손잡이가 **손가락·마우스·키보드**
 // 셋 다로 동작하는지 본다.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import SizeGrip from './SizeGrip.svelte';
@@ -208,31 +208,6 @@ describe('BUG-318 크기 손잡이', () => {
 		expect(el.style.height).toBe('300px');
 	});
 
-	// admin: 댓글 · 메모 입력란은 팝업이 아닐 때 위아래 둘 다, 팝업일 때는 위에 하나.
-	it('위쪽 두 번째 손잡이는 팝업이 아닐 때만 보이고, 올릴수록 커진다', async () => {
-		const el = targetEl(200);
-		render(SizeGrip, {
-			props: { target: el, edge: 'top' },
-			context: new Map([[COMPOSE_DOCK, { docked: () => false }]])
-		});
-		await tick();
-		drag(-100);
-		expect(el.style.height).toBe('300px');
-	});
-
-	it('위쪽 두 번째 손잡이는 팝업이거나 댓글 · 메모 입력란이 아니면 안 보인다', async () => {
-		render(SizeGrip, {
-			props: { target: targetEl(200), edge: 'top' },
-			context: new Map([[COMPOSE_DOCK, { docked: () => true }]])
-		});
-		await tick();
-		expect(grip()).toBeNull();
-		document.body.innerHTML = '';
-		render(SizeGrip, { props: { target: targetEl(200), edge: 'top' } });
-		await tick();
-		expect(grip()).toBeNull();
-	});
-
 	// 아직 안 그려진 편집기에 붙을 수 있다 — 그때 터져서는 안 된다.
 	it('대상이 없어도 안 터진다', async () => {
 		render(SizeGrip, { props: {} });
@@ -322,5 +297,171 @@ describe('옛 손잡이가 남은 곳이 없다', () => {
 			.filter((f) => !/resize:\s*none/.test(f.text) || !f.text.includes('<SizeGrip'))
 			.map((f) => f.path);
 		expect(bad).toEqual([]);
+	});
+});
+
+// DEV-487(admin): 손잡이는 아래 하나 — 끌다가 화면 바닥에 닿으면 상자를 계속 키우고 그만큼 스크롤해 위로 늘린다.
+describe('DEV-487 바닥에 닿으면 위로 늘린다', () => {
+	let frames: FrameRequestCallback[] = [];
+	let now = 0;
+
+	beforeEach(() => {
+		document.body.innerHTML = '';
+		document.documentElement.style.fontSize = '16px';
+		frames = [];
+		now = 0;
+		vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+			frames.push(cb);
+			return frames.length;
+		});
+		vi.stubGlobal('cancelAnimationFrame', () => {
+			frames = [];
+		});
+		vi.spyOn(performance, 'now').mockImplementation(() => now);
+		window.innerHeight = 800;
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	/** 16ms 씩 n 프레임 돌린다. */
+	function run(n: number) {
+		for (let i = 0; i < n; i++) {
+			now += 16;
+			const due = frames;
+			frames = [];
+			due.forEach((cb) => cb(now));
+		}
+	}
+
+	/** 스크롤되는 상자 안에 입력칸을 둔다 — jsdom 은 배치를 안 하니 바닥 위치와 scrollTop 을 흉내낸다. */
+	function inScroller(h: number, bottom = 700) {
+		const box = document.createElement('div');
+		box.style.overflowY = 'auto';
+		box.getBoundingClientRect = () => ({ bottom }) as DOMRect;
+		let top = 0;
+		Object.defineProperty(box, 'scrollTop', {
+			get: () => top,
+			set: (v: number) => (top = v)
+		});
+		document.body.appendChild(box);
+		const el = targetEl(h);
+		box.appendChild(el);
+		return { box, el };
+	}
+
+	function press(y: number) {
+		const g = grip();
+		g.setPointerCapture = () => {};
+		g.releasePointerCapture = () => {};
+		g.dispatchEvent(new FakePointerEvent('pointerdown', { clientY: y, bubbles: true }));
+	}
+	function moveTo(y: number) {
+		grip().dispatchEvent(new FakePointerEvent('pointermove', { clientY: y, bubbles: true }));
+	}
+	function release(y: number) {
+		grip().dispatchEvent(new FakePointerEvent('pointerup', { clientY: y, bubbles: true }));
+	}
+
+	it('바닥 구역에서 멈춰 있어도 계속 커지고, 커진 만큼 스크롤한다', async () => {
+		const { box, el } = inScroller(200);
+		render(SizeGrip, { props: { target: el }, target: box });
+		await tick();
+		press(600);
+		moveTo(690); // 바닥(700) 에서 10px 위 — 구역 안
+		const afterMove = parseFloat(el.style.height);
+		expect(afterMove).toBe(290);
+		run(10);
+		const h = parseFloat(el.style.height);
+		expect(h).toBeGreaterThan(afterMove);
+		expect(box.scrollTop).toBeCloseTo(h - afterMove, 5);
+		release(690);
+	});
+
+	it('깊이 들어갈수록, 창 밖으로 나가면 가장 빠르다', async () => {
+		const grow = async (y: number) => {
+			document.body.innerHTML = '';
+			const { box, el } = inScroller(200);
+			render(SizeGrip, { props: { target: el }, target: box });
+			await tick();
+			press(y);
+			moveTo(y);
+			const start = parseFloat(el.style.height);
+			run(5);
+			release(y);
+			return parseFloat(el.style.height) - start;
+		};
+		const shallow = await grow(680);
+		const deep = await grow(698);
+		const outside = await grow(2000);
+		expect(deep).toBeGreaterThan(shallow);
+		expect(outside).toBeGreaterThanOrEqual(deep);
+		expect(outside).toBeCloseTo(1200 * 0.08, 0); // 5 프레임 = 0.08초, 가장 빠를 때 1초에 1200px
+	});
+
+	it('구역을 벗어나거나 손을 떼면 멈춘다', async () => {
+		const { box, el } = inScroller(200);
+		render(SizeGrip, { props: { target: el }, target: box });
+		await tick();
+		press(600);
+		moveTo(690);
+		run(3);
+		moveTo(600); // 구역 밖으로 — 그만큼 줄고 더 안 자란다
+		const out = el.style.height;
+		run(5);
+		expect(el.style.height).toBe(out);
+		moveTo(690);
+		run(3);
+		release(690);
+		const rel = el.style.height;
+		run(5);
+		expect(el.style.height).toBe(rel);
+	});
+
+	it('최대 높이에 닿으면 멈추고 더 스크롤하지 않는다', async () => {
+		const { box, el } = inScroller(200);
+		render(SizeGrip, { props: { target: el, max: 20 }, target: box }); // 20rem = 320px
+		await tick();
+		press(600);
+		moveTo(699);
+		run(60);
+		expect(el.style.height).toBe('320px');
+		const top = box.scrollTop;
+		run(5);
+		expect(box.scrollTop).toBe(top);
+		expect(frames).toHaveLength(0);
+		release(699);
+	});
+
+	it('스크롤 영역이 창보다 아래로 내려가 있으면 창 바닥이 기준이다', async () => {
+		const { box, el } = inScroller(200, 5000);
+		render(SizeGrip, { props: { target: el }, target: box });
+		await tick();
+		press(600);
+		moveTo(700); // 상자 바닥(5000) 기준이면 구역 밖이지만 창 바닥(800) 기준으로도 밖
+		run(5);
+		expect(el.style.height).toBe('300px');
+		moveTo(790);
+		run(5);
+		expect(parseFloat(el.style.height)).toBeGreaterThan(390);
+		release(790);
+	});
+
+	it('팝업에서는 하지 않는다', async () => {
+		const { box, el } = inScroller(200);
+		render(SizeGrip, {
+			props: { target: el },
+			target: box,
+			context: new Map([[COMPOSE_DOCK, { docked: () => true }]])
+		});
+		await tick();
+		press(600);
+		moveTo(690);
+		const h = el.style.height;
+		run(10);
+		expect(el.style.height).toBe(h);
+		expect(box.scrollTop).toBe(0);
+		release(690);
 	});
 });
