@@ -920,6 +920,13 @@ const DICT: Record<string, { ko: string; en: string }> = {
 	'common.cancel': { ko: '취소', en: 'Cancel' },
 	'common.no': { ko: '아니요', en: 'No' },
 	'common.close': { ko: '닫기', en: 'Close' },
+	// BUG-409: 쓰던 내용이 있는 창을 막 · Esc · X 로 닫을 때 — 편집 중 이동 경고와 같은 꼴.
+	'modal.discardTitle': { ko: '작성 중 닫기', en: 'Close while writing' },
+	'modal.discardMsg': {
+		ko: '작성 중인 내용이 있습니다.\n버리고 닫을까요?',
+		en: 'You have unsaved input.\nDiscard and close?'
+	},
+	'modal.discard': { ko: '버리고 닫기', en: 'Discard and close' },
 	'common.pickDate': { ko: '날짜 선택', en: 'Pick date' },
 	'common.today': { ko: '오늘', en: 'Today' },
 	'common.copy': { ko: '복사', en: 'Copy' },

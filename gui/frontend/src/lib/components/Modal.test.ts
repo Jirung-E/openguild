@@ -59,6 +59,44 @@ describe('DEV-440 Modal', () => {
 	});
 });
 
+// admin: 쓰던 내용이 있으면 뒤로 가기 경고와 같은 창으로 먼저 묻는다.
+describe('BUG-409 쓰던 내용이 있으면 닫기 전에 묻는다', () => {
+	const ask = () => screen.queryByText('버리고 닫기');
+
+	it('막 · Esc · X 모두 묻고, 남겨 두기를 고르면 그대로다', async () => {
+		const onclose = vi.fn();
+		render(Modal, { props: { title: '창', dirty: true, onclose, children: body } });
+		const dialog = screen.getByRole('dialog');
+		await pressBackdrop();
+		expect(ask()).not.toBeNull();
+		await fireEvent.click(screen.getByText('취소'));
+		expect(ask()).toBeNull();
+		await fireEvent.keyDown(dialog, { key: 'Escape' });
+		expect(ask()).not.toBeNull();
+		await fireEvent.click(screen.getByText('취소'));
+		await fireEvent.click(screen.getByLabelText('닫기'));
+		expect(ask()).not.toBeNull();
+		await fireEvent.click(screen.getByText('취소'));
+		expect(onclose).not.toHaveBeenCalled();
+	});
+
+	it('버리고 닫기를 고르면 닫는다', async () => {
+		const onclose = vi.fn();
+		render(Modal, { props: { title: '창', dirty: true, onclose, children: body } });
+		await pressBackdrop();
+		await fireEvent.click(ask()!);
+		expect(onclose).toHaveBeenCalledTimes(1);
+	});
+
+	it('쓰던 내용이 없으면 묻지 않고 닫는다', async () => {
+		const onclose = vi.fn();
+		render(Modal, { props: { title: '창', dirty: false, onclose, children: body } });
+		await pressBackdrop();
+		expect(ask()).toBeNull();
+		expect(onclose).toHaveBeenCalledTimes(1);
+	});
+});
+
 /** 막을 눌렀다 뗀다 — 누름 · 뗌 둘 다 막 위. */
 async function pressBackdrop() {
 	const ov = document.querySelector('.modal-ov')!;

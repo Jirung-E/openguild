@@ -66,7 +66,13 @@
 	}
 </script>
 
-<Modal title={t('ncm.newCampaign', $locale)} size="lg" busy={saving} {onclose}>
+<Modal
+	title={t('ncm.newCampaign', $locale)}
+	size="lg"
+	busy={saving}
+	dirty={title.trim() !== '' || description.trim() !== ''}
+	{onclose}
+>
 	<form
 		onsubmit={(e) => {
 			e.preventDefault();

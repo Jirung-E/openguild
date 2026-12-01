@@ -488,6 +488,7 @@
 <Modal
 	title={parentQuestId ? t('nqm.newSubQuest', $locale) : t('nqm.newQuest', $locale)}
 	size="lg"
+	dirty={title.trim() !== '' || description.trim() !== ''}
 	{onclose}
 >
 	{#if loading}

@@ -10,13 +10,16 @@
   - **X 는 DOM 의 맨 뒤**에 두고 자리만 오른쪽 위로 옮긴다 — `modalFocus` 가 첫 포커스를 X 에 주지 않게(입력칸 ·
     `data-autofocus` 단추가 먼저).
   - 막을 누르면 닫는다(`closeOnBackdrop`). 일하는 중(`busy`)에는 막 · Esc · X 로 닫히지 않는다.
+  - 쓰던 내용이 있으면(`dirty`) 막 · Esc · X 로 닫기 전에 묻는다(BUG-409, admin: 뒤로 가기 경고와 같은 창).
 -->
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import { modalScrollLock } from '$lib/actions/modal-scroll-lock';
 	import { modalFocus } from '$lib/actions/modal-focus';
 	import { t, locale } from '$lib/stores/locale';
+	// 확인 창도 이 틀을 쓴다 — 서로 부르지만 그리는 때에만 쓰므로 괜찮다.
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 
 	type Props = {
 		/** 제목. 없으면 제목 줄을 그리지 않는다(내용이 바로 시작). */
@@ -31,6 +34,11 @@
 		closeOnBackdrop?: boolean;
 		/** 일하는 중 — 막 · Esc · X 로 닫지 않는다. */
 		busy?: boolean;
+		/**
+		 * 쓰던 내용이 있다 — 막 · Esc · X 로 닫으려 하면 "버리고 닫을까요?" 를 먼저 묻는다(BUG-409). 창 안의 [취소]
+		 * 단추는 일부러 누른 것이라 묻지 않는다(그건 호출자가 `onclose` 를 바로 부른다).
+		 */
+		dirty?: boolean;
 		/** 막의 겹침 순서. 창이 놓이는 화면에 따라 다르다(보드 위 500 등). */
 		z?: number;
 		/** 제목 아래 글을 스크린리더가 함께 읽게 할 요소 id. */
@@ -50,6 +58,7 @@
 		closeButton = true,
 		closeOnBackdrop = true,
 		busy = false,
+		dirty = false,
 		z = 200,
 		describedby,
 		boxClass,
@@ -59,8 +68,26 @@
 
 	const uid = $props.id();
 
+	/** 버리고 닫을지 묻는 중. */
+	let asking = $state(false);
+	/**
+	 * 상자 안에서 마지막으로 포커스를 가졌던 곳 — 묻는 창에서 [취소] 하면 거기로 돌려준다. 막을 누르는 순간 입력칸의
+	 * 포커스가 풀려, 그냥 두면 화면 전체로 가 이어 쓸 수 없다.
+	 */
+	let lastFocus: HTMLElement | null = null;
+	async function keepWriting() {
+		asking = false;
+		await tick();
+		if (lastFocus?.isConnected) lastFocus.focus();
+	}
+
 	function tryClose() {
-		if (!busy) onclose();
+		if (busy) return;
+		if (dirty) {
+			asking = true;
+			return;
+		}
+		onclose();
 	}
 
 	/**
@@ -92,6 +119,9 @@
 		aria-labelledby={title ? `${uid}-title` : undefined}
 		aria-describedby={describedby}
 		tabindex="-1"
+		onfocusin={(e) => {
+			if (e.target instanceof HTMLElement) lastFocus = e.target;
+		}}
 		use:modalFocus={{ onEscape: tryClose }}
 	>
 		{#if title}
@@ -113,6 +143,21 @@
 		{/if}
 	</div>
 </div>
+
+<!-- 막 밖(형제)에 둔다 — 상자 안이면 여기서 누른 Esc 가 바깥 창까지 올라간다. -->
+<ConfirmDialog
+	open={asking}
+	title={t('modal.discardTitle', $locale)}
+	message={t('modal.discardMsg', $locale)}
+	confirmLabel={t('modal.discard', $locale)}
+	danger
+	z={z + 10}
+	onconfirm={() => {
+		asking = false;
+		onclose();
+	}}
+	oncancel={() => void keepWriting()}
+/>
 
 <style>
 	.modal-ov {
