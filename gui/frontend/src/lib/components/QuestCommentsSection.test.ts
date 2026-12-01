@@ -181,3 +181,68 @@ describe('BUG-395 댓글을 읽지 못하면 개수를 보이지 않는다', () 
 		expect(view.container.querySelector('.count')).toBeNull();
 	});
 });
+
+// DEV-493(admin): 답글의 답글이 달린 답글도 접는다 — root 의 접기와 같은 ▶ "답글 n".
+describe('DEV-493 답글 단위 접기', () => {
+	// root #1 > 답글 #2 > 답글의 답글 #3 · #4(#3 에 단 것 — 2단에 펼쳐진다), 답글 #5(밑에 없음).
+	const tree: CommentEntry[] = [
+		entry(1),
+		entry(2, { parent_id: 1 }),
+		entry(3, { parent_id: 2, body: '깊은 바늘' }),
+		entry(4, { parent_id: 3, discussion: true, resolved: false }),
+		entry(5, { parent_id: 1 })
+	];
+	beforeEach(() => {
+		localStorage.clear();
+		findQuery.set('');
+		vi.mocked(commentsApi.listComments).mockResolvedValue({ entries: tree });
+	});
+
+	const l2Count = (c: HTMLElement) => c.querySelectorAll('.reply-list.l2 .entry.reply').length;
+
+	it('밑에 답글이 있는 답글에만 접기가 있다', async () => {
+		const { container } = await renderSection();
+		// root #1 · 답글 #2 — 둘. 밑에 없는 #5 와 2단 #3 · #4 에는 없다.
+		expect(container.querySelectorAll('.tri-btn').length).toBe(2);
+		expect(container.querySelectorAll('.reply-count')[1].textContent).toContain('2');
+	});
+
+	it('답글을 접으면 그 밑 2단만 숨고, 접힌 2단에 미해결 토론이 있으면 표시한다', async () => {
+		const { container } = await renderSection();
+		expect(l2Count(container)).toBe(2);
+		container.querySelectorAll<HTMLButtonElement>('.tri-btn')[1].click();
+		await vi.waitFor(() => expect(l2Count(container)).toBe(0));
+		// #2 · #5 는 그대로 보인다.
+		expect(container.querySelectorAll('.entry.reply').length).toBe(2);
+		expect(container.querySelectorAll('.disc-flag.unresolved').length).toBeGreaterThan(0);
+	});
+
+	it('전체 접기를 펼친 뒤 root 만 펼쳐도 답글 단위로 접힌 채다', async () => {
+		const { container } = await renderSection();
+		container.querySelector<HTMLButtonElement>('.collapse-all-btn')!.click();
+		await vi.waitFor(() => expect(container.querySelectorAll('.entry.reply').length).toBe(0));
+		container.querySelectorAll<HTMLButtonElement>('.tri-btn')[0].click();
+		await vi.waitFor(() => expect(container.querySelectorAll('.entry.reply').length).toBe(2));
+		expect(l2Count(container)).toBe(0);
+	});
+
+	it('접은 상태를 기억한다', async () => {
+		const first = await renderSection();
+		first.container.querySelectorAll<HTMLButtonElement>('.tri-btn')[1].click();
+		await vi.waitFor(() => expect(l2Count(first.container)).toBe(0));
+		first.unmount();
+		const { container } = await renderSection();
+		await vi.waitFor(() => expect(container.querySelectorAll('.entry.reply').length).toBe(2));
+		expect(l2Count(container)).toBe(0);
+	});
+
+	it('페이지 안 찾기에 걸린 2단 답글은 잠깐 펼친다', async () => {
+		const { container } = await renderSection();
+		container.querySelectorAll<HTMLButtonElement>('.tri-btn')[1].click();
+		await vi.waitFor(() => expect(l2Count(container)).toBe(0));
+		findQuery.set('깊은바늘');
+		await vi.waitFor(() => expect(l2Count(container)).toBe(2));
+		findQuery.set('');
+		await vi.waitFor(() => expect(l2Count(container)).toBe(0));
+	});
+});

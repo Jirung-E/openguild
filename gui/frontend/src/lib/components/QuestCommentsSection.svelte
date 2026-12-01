@@ -306,8 +306,12 @@
 	// DEV-235: 이건(섹션 전체 접기와 달리, 위 DEV-107 주석 참고) 페이지 이동
 	// 후에도 유지되길 원한다는 admin 보고 — 길드+quest/campaign 별
 	// localStorage 로 영속. 아래 persistReady/guildKeyPrefix 참조.
+	//
+	// DEV-493(admin): 밑에 답글의 답글(level-2)이 달린 **답글(level-1)도** 같은 방식으로 접는다. 그래서 이 집합은
+	// "밑의 답글을 접은 댓글" 의 번호다 — root 든 level-1 이든. 댓글 번호는 겹치지 않으니 한 집합이면 되고, 이름과
+	// 저장 키는 예전 값을 그대로 읽으려고 둔다.
 	let collapsedRoots = $state(new Set<number>());
-	function toggleRootCollapsed(rootId: number) {
+	function toggleThreadCollapsed(rootId: number) {
 		const next = new Set(collapsedRoots);
 		if (next.has(rootId)) next.delete(rootId);
 		else next.add(rootId);
@@ -582,7 +586,7 @@
 			collapsedRoots = new Set();
 			collapsedBodies = new Set();
 		} else {
-			collapsedRoots = new Set(groups.roots.map((r) => r.id));
+			collapsedRoots = new Set([...groups.roots.map((r) => r.id), ...groups.level2ByParent.keys()]);
 			collapsedBodies = new Set(entries.map((e) => e.id));
 		}
 	}
@@ -865,10 +869,14 @@
 	});
 	/** 섹션이 실제로 접혀 보이는지. */
 	let sectionShut = $derived(collapsed && findHits.size === 0);
-	/** 이 root 의 답글이 실제로 접혀 보이는지. */
-	function threadShut(rootId: number): boolean {
-		if (!collapsedRoots.has(rootId)) return false;
-		return !(groups.childrenByRoot.get(rootId) ?? []).some((c) => findHits.has(c.id));
+	/** 이 댓글 밑의 답글 — root 면 자손 전부, level-1 이면 그 밑 level-2(DEV-493). */
+	function childrenOf(id: number): CommentEntry[] {
+		return groups.childrenByRoot.get(id) ?? groups.level2ByParent.get(id) ?? [];
+	}
+	/** 이 댓글(root 또는 level-1)의 답글이 실제로 접혀 보이는지. */
+	function threadShut(id: number): boolean {
+		if (!collapsedRoots.has(id)) return false;
+		return !childrenOf(id).some((c) => findHits.has(c.id));
 	}
 	/** 이 댓글 본문이 실제로 접혀 보이는지. */
 	function bodyShut(id: number): boolean {
@@ -955,7 +963,8 @@
 	// 'unresolved' 가 하나라도 있으면 unresolved 우선.
 	let threadDiscState = $derived.by(() => {
 		const map = new Map<number, 'unresolved' | 'resolved'>();
-		for (const [rootId, children] of groups.childrenByRoot) {
+		// DEV-493: 답글(level-1)을 접어도 그 밑 level-2 의 토론을 놓치지 않게 같이 센다.
+		for (const [rootId, children] of [...groups.childrenByRoot, ...groups.level2ByParent]) {
 			let state: 'unresolved' | 'resolved' | null = null;
 			for (const c of children) {
 				if (!c.discussion) continue;
@@ -1086,9 +1095,14 @@
 		// 그룹 옆에 뜨는데, 스레드가 접혀 있으면 그 그룹 자체가 안 그려져
 		// 폼도 같이 숨는다 — 먼저 펼침.
 		const rootId = groups.rootIdOf.get(parentId);
-		if (rootId != null && rootId !== parentId && collapsedRoots.has(rootId)) {
+		// DEV-493: 접힌 답글(level-1) 그룹 안에 다는 답글도 — 달고 나서 안 보이면 안 단 것 같다.
+		const l1 = groups.level1AncestorOf.get(parentId);
+		const open = [rootId !== parentId ? rootId : null, l1].filter(
+			(id): id is number => id != null && collapsedRoots.has(id)
+		);
+		if (open.length > 0) {
 			const next = new Set(collapsedRoots);
-			next.delete(rootId);
+			open.forEach((id) => next.delete(id));
 			collapsedRoots = next;
 		}
 		await tick();
@@ -1383,14 +1397,15 @@
 			<!-- DEV-139: 푸터 행 — 좌측 답글 컨트롤 / 우측 이모지 (slack 스타일). -->
 			<div class="entry-foot">
 				<div class="foot-left">
-					{#if !isReply}
-						{@const childCount = (groups.childrenByRoot.get(e.id) ?? []).length}
+					<!-- DEV-493: 밑에 답글의 답글이 달린 답글(level-1)에도 같은 접기. -->
+					{#if !isReply || groups.level2ByParent.has(e.id)}
+						{@const childCount = childrenOf(e.id).length}
 						{@const isThreadCollapsed = threadShut(e.id)}
 						{#if childCount > 0}
 							<!-- 삼각형만 클릭 — '답글 n' 텍스트는 표시 전용. -->
 							<button
 								class="tri-btn"
-								onclick={() => toggleRootCollapsed(e.id)}
+								onclick={() => toggleThreadCollapsed(e.id)}
 								aria-expanded={!isThreadCollapsed}
 								title={isThreadCollapsed
 									? t('comment.expandReplies', $locale)
@@ -1623,7 +1638,7 @@
 												{#each groups.level1ByRoot.get(root.id) ?? [] as r (r.id)}
 													{@render entryView(r, true)}
 													{@const l2 = groups.level2ByParent.get(r.id) ?? []}
-													{#if l2.length > 0}
+													{#if l2.length > 0 && !threadShut(r.id)}
 														<div class="reply-list l2">
 															{#each l2 as c (c.id)}
 																{@render entryView(c, true)}
