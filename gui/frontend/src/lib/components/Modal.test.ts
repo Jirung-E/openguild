@@ -24,7 +24,7 @@ describe('DEV-440 Modal', () => {
 		render(Modal, { props: { title: '창', onclose, children: body } });
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		await fireEvent.click(screen.getByLabelText('닫기'));
-		await fireEvent.click(document.querySelector('.modal-ov')!);
+		await pressBackdrop();
 		expect(onclose).toHaveBeenCalledTimes(3);
 	});
 
@@ -32,7 +32,36 @@ describe('DEV-440 Modal', () => {
 		const onclose = vi.fn();
 		render(Modal, { props: { title: '창', busy: true, onclose, children: body } });
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-		await fireEvent.click(document.querySelector('.modal-ov')!);
+		await pressBackdrop();
 		expect(onclose).not.toHaveBeenCalled();
 	});
+
+	// admin: 창 안에서 글을 고르거나 손잡이를 끌다가 막 위에서 떼면 창이 닫혀 쓰던 글이 날아갔다. 브라우저는 그
+	// click 을 누른 곳 · 뗀 곳을 함께 감싸는 막에 보낸다 — 누를 때도 막이었을 때만 닫는다.
+	it('창 안에서 누르고 막 위에서 떼면 닫히지 않는다', async () => {
+		const onclose = vi.fn();
+		render(Modal, { props: { title: '창', onclose, children: body } });
+		const ov = document.querySelector('.modal-ov')!;
+		await fireEvent.pointerDown(screen.getByLabelText('이름'));
+		await fireEvent.click(ov);
+		expect(onclose).not.toHaveBeenCalled();
+		// 그다음 막을 제대로 누르면 닫힌다 — 지난 누름이 남아 있지 않다.
+		await pressBackdrop();
+		expect(onclose).toHaveBeenCalledTimes(1);
+	});
+
+	it('막에서 누른 뒤 click 이 한 번 지나가면 다음 click 만으로는 닫히지 않는다', async () => {
+		const onclose = vi.fn();
+		render(Modal, { props: { title: '창', onclose, children: body } });
+		await pressBackdrop();
+		await fireEvent.click(document.querySelector('.modal-ov')!);
+		expect(onclose).toHaveBeenCalledTimes(1);
+	});
 });
+
+/** 막을 눌렀다 뗀다 — 누름 · 뗌 둘 다 막 위. */
+async function pressBackdrop() {
+	const ov = document.querySelector('.modal-ov')!;
+	await fireEvent.pointerDown(ov);
+	await fireEvent.click(ov);
+}

@@ -62,6 +62,13 @@
 	function tryClose() {
 		if (!busy) onclose();
 	}
+
+	/**
+	 * 막을 **눌렀을 때도** 막 위였나. click 은 누른 곳과 뗀 곳을 함께 감싸는 요소에서 일어난다 — 상자 안에서 글을
+	 * 고르거나 크기 손잡이를 끌다가 막 위에서 떼면, 그 click 의 대상이 막이 되어 창이 닫히고 쓰던 글이 날아갔다
+	 * (admin). 누름과 뗌이 둘 다 막이어야 닫는다.
+	 */
+	let downOnBackdrop = false;
 </script>
 
 <div
@@ -69,8 +76,13 @@
 	style:z-index={z}
 	use:modalScrollLock
 	role="presentation"
+	onpointerdown={(e) => {
+		downOnBackdrop = e.target === e.currentTarget;
+	}}
 	onclick={(e) => {
-		if (closeOnBackdrop && e.target === e.currentTarget) tryClose();
+		const fromBackdrop = downOnBackdrop;
+		downOnBackdrop = false;
+		if (closeOnBackdrop && fromBackdrop && e.target === e.currentTarget) tryClose();
 	}}
 >
 	<div
