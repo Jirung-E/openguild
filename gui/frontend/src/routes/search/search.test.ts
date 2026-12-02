@@ -25,6 +25,17 @@ vi.mock('$lib/api/query', () => ({
 	queryApi: { highlights: (q: string, of: string) => highlights(q, of) }
 }));
 
+// BUG-410: 퀘스트 번호 칩은 타입 색.
+vi.mock('$lib/api/meta', () => ({
+	metaApi: {
+		getQuestTypes: () =>
+			Promise.resolve([
+				{ id: 1, prefix: 'DEV', color: 'rgb(1, 2, 3)', description: null },
+				{ id: 2, prefix: 'BUG', color: 'rgb(200, 0, 0)', description: null }
+			])
+	}
+}));
+
 const HITS = [
 	{ kind: 'quest', id: 'DEV-002', title: '둘째', matched_in: ['body'], excerpt: '맨 아래 코끼리' },
 	{ kind: 'campaign', id: 'C-001', title: '코끼리 원정', matched_in: ['title'], excerpt: '' },
@@ -158,5 +169,32 @@ describe('REQ-040 검색 페이지', () => {
 		await vi.waitFor(() =>
 			expect(enhanced).toHaveBeenCalledWith('코끼리', ['body', 'comment', 'attachment'])
 		);
+	});
+});
+
+// admin: 검색 결과에서 BUG 번호도 파랬다 — 팔레트처럼 번호 칩만 타입 색, 종류 칩은 그대로.
+describe('BUG-410 퀘스트 번호 칩은 타입 색', () => {
+	beforeEach(() => {
+		document.body.innerHTML = '';
+		enhanced.mockReset().mockResolvedValue([
+			{ kind: 'quest', id: 'BUG-007', title: '버그', matched_in: ['title'], excerpt: '' },
+			{ kind: 'quest', id: 'DEV-002', title: '개발', matched_in: ['title'], excerpt: '' },
+			{ kind: 'campaign', id: 'C-001', title: '캠페인', matched_in: ['title'], excerpt: '' }
+		]);
+	});
+
+	it('BUG 는 BUG 색, DEV 는 DEV 색, 캠페인은 종류 색', async () => {
+		await open('http://localhost/search?q=코끼리');
+		const list = await screen.findByTestId('doc-search-results');
+		await vi.waitFor(() => {
+			const slug = (id: string) =>
+				[...list.querySelectorAll<HTMLElement>('.pslug')].find((e) => e.textContent === id)!;
+			expect(slug('BUG-007').style.getPropertyValue('--c')).toBe('rgb(200, 0, 0)');
+			expect(slug('DEV-002').style.getPropertyValue('--c')).toBe('rgb(1, 2, 3)');
+			expect(slug('C-001').style.getPropertyValue('--c')).toBe('');
+		});
+		// 종류 칩("퀘스트")에는 타입 색을 주지 않는다.
+		for (const p of list.querySelectorAll<HTMLElement>('.pills'))
+			expect(p.style.getPropertyValue('--kind-c')).toBe('');
 	});
 });

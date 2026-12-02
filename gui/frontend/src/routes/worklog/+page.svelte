@@ -40,6 +40,7 @@
 	} from '$lib/utils/worklog-group';
 	import type { ActivityRow } from '$lib/api/worklog';
 	import DocKindPills from '$lib/components/DocKindPills.svelte';
+	import { refreshQuestTypeColors } from '$lib/stores/questTypeColors';
 	import { loadQuestIndex, questIndexNs } from '$lib/stores/questIndex';
 	import MarkdownView from '$lib/components/MarkdownView.svelte';
 	import SizeGrip from '$lib/components/SizeGrip.svelte';
@@ -201,6 +202,8 @@
 	}
 
 	onMount(() => {
+		// BUG-410: 문서 칩의 퀘스트 번호를 타입 색으로.
+		void refreshQuestTypeColors();
 		// DEV-482: 묶음 머리 줄의 제목 — 인덱스가 아직 없으면 불러 둔다(있으면 그대로).
 		void loadQuestIndex();
 		const dateParam = new URLSearchParams(window.location.search).get('date');

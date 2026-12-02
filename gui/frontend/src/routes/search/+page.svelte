@@ -13,7 +13,7 @@
   - 주소에 `q` · `kind` · `mode` · `memo` 를 싣는다 — 새로고침 · 공유에 남는다.
 -->
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { searchApi, type SearchField as Field } from '$lib/api/search';
@@ -29,6 +29,11 @@
 	import QueryNotes from '$lib/components/QueryNotes.svelte';
 	import DocLink from '$lib/components/DocLink.svelte';
 	import HitText from '$lib/components/HitText.svelte';
+	import {
+		questTypeColors,
+		refreshQuestTypeColors,
+		typeColorOf
+	} from '$lib/stores/questTypeColors';
 	import {
 		CAMPAIGN_QUERY_KEYS,
 		COMMENT_QUERY_KEYS,
@@ -133,6 +138,8 @@
 		}
 	}
 	onDestroy(() => latest.cancel());
+	// BUG-410: 결과 행은 번호와 제목만 와서 퀘스트 번호 칩이 다 파랬다 — 팔레트처럼 타입 색으로.
+	onMount(() => void refreshQuestTypeColors());
 
 	// 검색어 · 모드 · 종류(쿼리일 때만) · 메모가 바뀌면 다시 묻는다. 검색은 종류와 상관없이 한 번에 받아
 	// 탭에서 나눈다 — 탭을 옮겨도 다시 묻지 않고, 탭마다 개수가 보인다.
@@ -301,7 +308,12 @@
 						<span class="pills {r.kind}">
 							<span class="ptype {r.kind}">{t(`kind.${r.kind}`, $locale)}</span>
 							{#if r.kind !== 'rule'}
-								<span class="pill mono xs pslug"><HitText text={r.id} terms={hitTerms} /></span>
+								<!-- 번호 칩만 타입 색(BUG 빨강 등) — 종류 칩은 종류 색 그대로(팔레트와 같다). -->
+								<span
+									class="pill mono xs pslug"
+									style:--c={r.kind === 'quest' ? typeColorOf($questTypeColors, r.id) : undefined}
+									><HitText text={r.id} terms={hitTerms} /></span
+								>
 							{/if}
 						</span>
 						<span class="title"
