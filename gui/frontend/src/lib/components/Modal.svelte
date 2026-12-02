@@ -10,7 +10,8 @@
   - **X 는 DOM 의 맨 뒤**에 두고 자리만 오른쪽 위로 옮긴다 — `modalFocus` 가 첫 포커스를 X 에 주지 않게(입력칸 ·
     `data-autofocus` 단추가 먼저).
   - 막을 누르면 닫는다(`closeOnBackdrop`). 일하는 중(`busy`)에는 막 · Esc · X 로 닫히지 않는다.
-  - 쓰던 내용이 있으면(`dirty`) 막 · Esc · X 로 닫기 전에 묻는다(BUG-409, admin: 뒤로 가기 경고와 같은 창).
+  - 쓰던 내용이 있으면(`dirty`) 막 · Esc · X · 창 안 [취소] 로 닫기 전에 묻는다(BUG-409, admin: 뒤로 가기 경고와
+    같은 창). 창 안 [취소] 는 `bind:this` 로 받은 `requestClose()` 를 부른다.
 -->
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
@@ -36,7 +37,7 @@
 		busy?: boolean;
 		/**
 		 * 쓰던 내용이 있다 — 막 · Esc · X 로 닫으려 하면 "버리고 닫을까요?" 를 먼저 묻는다(BUG-409). 창 안의 [취소]
-		 * 단추는 일부러 누른 것이라 묻지 않는다(그건 호출자가 `onclose` 를 바로 부른다).
+		 * 도 같다(admin: 취소도 글이 날아가긴 마찬가지) — 호출자는 `onclose` 대신 `requestClose()` 를 부른다.
 		 */
 		dirty?: boolean;
 		/** 막의 겹침 순서. 창이 놓이는 화면에 따라 다르다(보드 위 500 등). */
@@ -79,6 +80,11 @@
 		asking = false;
 		await tick();
 		if (lastFocus?.isConnected) lastFocus.focus();
+	}
+
+	/** 창 안 [취소] 처럼 호출자가 닫으려 할 때 — 막 · Esc · X 와 같이 쓰던 내용이 있으면 먼저 묻는다. */
+	export function requestClose() {
+		tryClose();
 	}
 
 	function tryClose() {

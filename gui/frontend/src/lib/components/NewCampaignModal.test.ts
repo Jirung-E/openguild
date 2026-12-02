@@ -72,3 +72,22 @@ describe('DEV-395 새 캠페인 모달', () => {
 		expect(oncreated).not.toHaveBeenCalled();
 	});
 });
+
+// BUG-409(admin): 창 안 [취소] 도 쓰던 글이 날아가긴 마찬가지 — 막 · Esc · X 와 같이 먼저 묻는다.
+describe('BUG-409 [취소] 도 쓰던 내용이 있으면 묻는다', () => {
+	it('제목을 썼으면 묻고, 버리고 닫기를 골라야 닫힌다', async () => {
+		const { onclose } = open();
+		await fireEvent.input(titleBox(), { target: { value: '베타' } });
+		await fireEvent.click(screen.getByText('취소'));
+		expect(onclose).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByText('버리고 닫기'));
+		expect(onclose).toHaveBeenCalledTimes(1);
+	});
+
+	it('비어 있으면 묻지 않고 닫는다', async () => {
+		const { onclose } = open();
+		await fireEvent.click(screen.getByText('취소'));
+		expect(screen.queryByText('버리고 닫기')).toBeNull();
+		expect(onclose).toHaveBeenCalledTimes(1);
+	});
+});

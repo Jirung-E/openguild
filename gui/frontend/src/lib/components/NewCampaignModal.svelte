@@ -36,6 +36,8 @@
 	let description = $state('');
 	let bodyInput: HTMLTextAreaElement | undefined = $state();
 	let saving = $state(false);
+	/** 창 안 [취소] 도 쓰던 내용이 있으면 먼저 묻게 — 틀의 `requestClose()` 를 부른다(BUG-409). */
+	let modal: Modal | undefined = $state();
 	let error = $state<string | null>(null);
 
 	async function submit() {
@@ -67,6 +69,7 @@
 </script>
 
 <Modal
+	bind:this={modal}
 	title={t('ncm.newCampaign', $locale)}
 	size="lg"
 	busy={saving}
@@ -126,7 +129,7 @@
 				submit
 				busy={saving}
 				disabled={!title.trim()}
-				oncancel={onclose}
+				oncancel={() => modal?.requestClose()}
 			/>
 		</div>
 	</form>

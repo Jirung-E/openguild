@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/svelte';
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, tick } from 'svelte';
 import Modal from './Modal.svelte';
 
 afterEach(() => {
@@ -86,6 +86,25 @@ describe('BUG-409 쓰던 내용이 있으면 닫기 전에 묻는다', () => {
 		await pressBackdrop();
 		await fireEvent.click(ask()!);
 		expect(onclose).toHaveBeenCalledTimes(1);
+	});
+
+	// admin: 창 안 [취소] 도 글이 날아가긴 마찬가지 — 호출자가 requestClose() 로 닫으면 같이 묻는다.
+	it('requestClose() 도 쓰던 내용이 있으면 묻고, 없으면 바로 닫는다', async () => {
+		const onclose = vi.fn();
+		const { component, rerender } = render(Modal, {
+			props: { title: '창', dirty: true, onclose, children: body }
+		});
+		component.requestClose();
+		await tick();
+		expect(ask()).not.toBeNull();
+		expect(onclose).not.toHaveBeenCalled();
+		await fireEvent.click(ask()!);
+		expect(onclose).toHaveBeenCalledTimes(1);
+		await rerender({ dirty: false });
+		component.requestClose();
+		await tick();
+		expect(ask()).toBeNull();
+		expect(onclose).toHaveBeenCalledTimes(2);
 	});
 
 	it('쓰던 내용이 없으면 묻지 않고 닫는다', async () => {

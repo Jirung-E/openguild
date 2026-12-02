@@ -125,6 +125,8 @@
 	}
 
 	let saving = $state(false);
+	/** 창 안 [취소] 도 쓰던 내용이 있으면 먼저 묻게 — 틀의 `requestClose()` 를 부른다(BUG-409). */
+	let modal: Modal | undefined = $state();
 	let saveError = $state<string | null>(null);
 
 	// DEV-344: 설명 textarea cross-link 자동완성 — QuestCommentsSection(DEV-171)
@@ -486,6 +488,7 @@
 </script>
 
 <Modal
+	bind:this={modal}
 	title={parentQuestId ? t('nqm.newSubQuest', $locale) : t('nqm.newQuest', $locale)}
 	size="lg"
 	dirty={title.trim() !== '' || description.trim() !== ''}
@@ -701,7 +704,7 @@
 					busy={saving}
 					disabled={!title.trim()}
 					onconfirm={create}
-					oncancel={onclose}
+					oncancel={() => modal?.requestClose()}
 				/>
 			</div>
 
