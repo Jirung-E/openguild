@@ -5,12 +5,26 @@
 	import { page } from '$app/stores';
 	import { classifyDocRoute } from '$lib/stores/recentDocs';
 	import Icon from '$lib/components/Icon.svelte';
+	import {
+		questTypeColors,
+		refreshQuestTypeColors,
+		typeColorOf
+	} from '$lib/stores/questTypeColors';
 
 	let doc = $derived(classifyDocRoute($page.url.pathname + $page.url.search));
+
+	// BUG-410(admin): 퀘스트 번호 칩이 타입과 상관없이 파랬다 — 팔레트 · 목록처럼 타입 색(BUG 빨강 등)으로.
+	// 퀘스트 문서로 들어올 때마다 타입 색을 새로 받는다(관리에서 바꿀 수 있다).
+	$effect(() => {
+		if (doc?.kind === 'quest') void refreshQuestTypeColors();
+	});
+	let typeColor = $derived(
+		doc?.kind === 'quest' ? typeColorOf($questTypeColors, doc.label) : undefined
+	);
 </script>
 
 {#if doc}
-	<span class="pill-doc {doc.kind}">
+	<span class="pill-doc {doc.kind}" style:--kc={typeColor}>
 		<span class="sep" aria-hidden="true"><Icon name="chevron-right" size="0.8em" /></span>
 		<span class="chip">{doc.label}</span>
 	</span>

@@ -1,2 +1,4 @@
 {"ts":"2026-12-02T18:11:16+09:00","op":"change_status","old":"open","new":"in_progress"}
 {"ts":"2026-12-02T18:20:56+09:00","op":"change_status","old":"in_progress","new":"testing"}
+{"ts":"2026-12-03T13:53:17+09:00","op":"change_status","old":"testing","new":"in_progress"}
+{"ts":"2026-12-03T14:15:37+09:00","op":"change_status","old":"in_progress","new":"testing"}
