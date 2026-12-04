@@ -122,6 +122,7 @@ pub fn check_dir(dir: &Path, guild_root: Option<&Path>) -> Report {
             script_src: None,
             folder: Default::default(),
             source: None,
+            runtime: None,
         };
         for (i, line) in super::summary::handler_lines(&plugin, super::Scope::Cli)
             .iter()

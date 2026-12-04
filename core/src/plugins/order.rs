@@ -491,6 +491,7 @@ mod tests {
             folder: Default::default(),
             imports: Vec::new(),
             source: None,
+            runtime: None,
         }
     }
 

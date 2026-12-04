@@ -7598,6 +7598,7 @@ fn run_plugin_tests(
         script_src,
         folder: Default::default(),
         source: None,
+        runtime: None,
     };
     openguild_core::plugins::testing::run_tests(&p)
 }

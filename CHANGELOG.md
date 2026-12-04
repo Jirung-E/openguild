@@ -25,6 +25,7 @@ Keep a Changelog 형식. 날짜는 로컬(KST) 기준.
 - 플러그인 이벤트 `guild.entered` — 앱 · 웹이 길드에 들어갈 때마다(길드를 열 때, 다른 길드로 바꿀 때, 원격 서버에 붙을 때, 웹 화면을 열 때). 같은 길드 안의 이동 · 새로고침에는 내지 않는다. `e.via` 는 `app` / `web`. CLI 는 내지 않는다 (DEV-489)
 - 커스텀 이벤트 `custom.이름` 과 `openguild event fire custom.이름 [--data JSON] [--timeout 초]` — 받은 줄이 끝날 때까지 기다리고 플러그인의 `notify` 글을 표준 출력으로 찍는다. 실패하면 종료 코드 1. `--remote` 면 서버의 플러그인을 일으킨다. 둘 다 `*` 로는 안 잡히고 이름으로 구독한다 (DEV-489)
 - `openguild event list` — 구독할 수 있는 이벤트 목록 (DEV-489)
+- 플러그인이 어디서 도는지 안다 — 스크립트의 `runtime()`, `run` 훅의 `$OPENGUILD_RUNTIME` 이 `cli` · `gui` · `server`. 같은 플러그인이 CLI 에서는 조용히, 앱에서는 알리게 할 수 있다. 시험 파일에서는 `set_runtime("gui")` 로 정한다 (DEV-494)
 - 페이지 안 찾기에서 `#번호` 로 그 댓글로 바로 간다 (DEV-488)
 - 답글의 답글이 달린 답글도 접는다 — 맨 위 댓글과 같은 ▶ "답글 n". 접은 상태를 기억하고, 전체 접기에 들어간다 (DEV-493)
 

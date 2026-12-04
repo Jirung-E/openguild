@@ -126,6 +126,10 @@ fn scope_decides_where_it_runs() {
     let gui = load_for(&g, Scope::Gui);
     assert_eq!(gui.needs_consent.len(), 1);
     assert!(gui.out_of_scope.is_empty());
+    // DEV-494: 어디서 돌려고 읽었는지 들고 있다 — 스크립트의 `runtime()` · 훅의 `OPENGUILD_RUNTIME`.
+    assert_eq!(gui.needs_consent[0].runtime, Some(Scope::Gui));
+    // 동의 관리처럼 scope 를 가리지 않고 읽으면 모른다.
+    assert_eq!(load_all(&g).needs_consent[0].runtime, None);
 
     let cli = load_for(&g, Scope::Cli);
     assert!(cli.needs_consent.is_empty() && cli.active.is_empty());
@@ -4884,6 +4888,7 @@ fn shipped_example_tests_pass() {
             script_src,
             folder: Default::default(),
             source: None,
+            runtime: None,
         };
         let results = testing::run_tests(&p).unwrap();
         assert!(

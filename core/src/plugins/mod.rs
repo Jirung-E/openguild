@@ -84,6 +84,17 @@ pub enum Scope {
     Server,
 }
 
+impl Scope {
+    /// DEV-494: 스크립트의 `runtime()` · `run` 훅의 `OPENGUILD_RUNTIME` 값 — 정의의 `scope` 에 적는 이름과 같다.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Scope::Cli => "cli",
+            Scope::Gui => "gui",
+            Scope::Server => "server",
+        }
+    }
+}
+
 /// 코어가 할 줄 아는 두 가지 — 이름을 붙여(`[actions.이름]`) 스크립트가 부르거나, 핸들러 줄에
 /// 바로 적는다.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -703,6 +714,10 @@ pub struct Plugin {
     /// DEV-399: 어디서 온 것인가 — `None` 이면 이 길드의 `.guild/plugins/`, `Some` 이면
     /// 그 이름의 소스. 화면·CLI 가 출처를 보여 준다(같은 목록에 섞여 나오기 때문에).
     pub source: Option<String>,
+    /// DEV-494: 지금 어디서 돌려고 읽었나(CLI · 앱 · 서버). 동의 관리처럼 scope 를 가리지 않고 읽었으면 `None`.
+    /// 스크립트는 `runtime()`, `run` 훅은 `OPENGUILD_RUNTIME` 으로 본다 — 같은 플러그인이 어디서 도느냐에 따라
+    /// 다르게 할 수 있게(admin).
+    pub runtime: Option<Scope>,
 }
 
 impl Plugin {
@@ -916,6 +931,9 @@ fn load_scoped(guild_root: &Path, scope: Option<Scope>) -> Loaded {
                 // DEV-409: 이름·링크를 읽어 줄 길드. 소스에서 온 플러그인도 **쓰는 쪽 길드**를 본다.
                 if let Some(s) = &compiled {
                     s.set_guild(guild_root);
+                    if let Some(sc) = scope {
+                        s.set_runtime(sc);
+                    }
                 }
                 let plugin = Plugin {
                     def,
@@ -926,6 +944,7 @@ fn load_scoped(guild_root: &Path, scope: Option<Scope>) -> Loaded {
                     script_src,
                     folder: folder_fingerprint(&pdir),
                     source: source.clone(),
+                    runtime: scope,
                 };
                 if consent::is_granted(&granted, &plugin) {
                     out.active.push(plugin);

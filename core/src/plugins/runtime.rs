@@ -1014,6 +1014,7 @@ mod tests {
             imports: Vec::new(),
             folder: Default::default(),
             source: None,
+            runtime: None,
         }
     }
 

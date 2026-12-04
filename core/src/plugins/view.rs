@@ -398,12 +398,7 @@ fn input_views(p: &Plugin) -> Vec<InputView> {
 }
 
 fn scope_label(s: &Scope) -> String {
-    match s {
-        Scope::Cli => "cli",
-        Scope::Gui => "gui",
-        Scope::Server => "server",
-    }
-    .to_string()
+    s.as_str().to_string()
 }
 
 /// 이 길드의 상태를 읽는다. **scope 를 가리지 않는다** — 목록에서 걸러 버리면

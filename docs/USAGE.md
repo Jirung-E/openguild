@@ -367,6 +367,8 @@ fn on_comment(e, subject) {
     따릅니다. 두 언어를 다 받으려면 `status_info("done")` → `#{ slug, ko, en, color, done,
     order }`. `done` 은 "완료로 세어지는 상태인가" 라, 슬러그를 외워 박지 않아도 됩니다.
     타입은 파일에 설명 한 줄뿐이라 언어 선택이 없습니다(`type_info("DEV")` 는 색까지 줍니다).
+- `runtime()` — 지금 어디서 도는지: `"cli"` · `"gui"`(앱) · `"server"`. 정의의 `scope` 이름과 같습니다. 같은 플러그인이
+  CLI 에서는 조용히, 앱에서는 알리게 할 때 씁니다. 시험 파일에서는 `set_runtime("gui")` 로 정합니다(정하지 않으면 `""`).
 - `import "경로" as 이름` — 여러 플러그인이 공통 함수를 나눠 씁니다(폴더 밖도 됩니다).
 
 `pre` 줄의 함수는 **돌려주는 값**으로 말합니다 — 글자면 막을 이유, 표면 바꿀 칸, `false` 면 그냥
@@ -477,7 +479,7 @@ let both = query("quest", "tag:only(test, ui)");
   `.guild` 안은 직접 고치지 말고 `openguild` 명령으로 고칩니다(캐시가 어긋납니다).
   플러그인 폴더에도 쓰지 않습니다 — 그 폴더는 동의 지문의 대상이라 무언가를 쓰면 동의가
   풀려 스스로 꺼집니다. 플러그인과 함께 배포한 파일을 부르려면 `${OPENGUILD_PLUGIN_DIR}`,
-  길드 경로는 `$OPENGUILD_GUILD_DIR` 입니다.
+  길드 경로는 `$OPENGUILD_GUILD_DIR`, 어디서 불렸는지는 `$OPENGUILD_RUNTIME`(`cli` · `gui` · `server`)입니다.
   슬랙·디스코드 연동 같은 건 그 둘 중 하나로 여러분의 프로그램이 합니다.
 - **API 키를 직접 적으면 거부됩니다.** `plugin.toml` 은 git 에 올라가니까요.
   `${MY_API_KEY}` 처럼 환경변수 참조만 쓸 수 있고, 값은 보낼 때 이 기계의

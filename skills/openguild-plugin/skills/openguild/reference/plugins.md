@@ -134,7 +134,8 @@ directly; change the guild through `openguild` commands. `OPENGUILD_PLUGIN_DIR` 
 plugin folder (usable as `${OPENGUILD_PLUGIN_DIR}` inside `command` and `args`);
 `OPENGUILD_GUILD_DIR` at the guild — still pass it when calling `openguild` back
 (`openguild --guild "$OPENGUILD_GUILD_DIR" …`): a hook that `cd`s elsewhere keeps it, and the
-upward search could pick a nested guild. Configured `inputs` also arrive
+upward search could pick a nested guild. `OPENGUILD_RUNTIME` says where the hook was called
+from — `cli`, `gui` or `server` (also usable as `${OPENGUILD_RUNTIME}` in `args`). Configured `inputs` also arrive
 as **environment variables** of the child (`$ARCHIVE_DIR`) — a `run` hook has no url or
 header to put them in, and passing a token through `args` would show it in `ps`.
 
@@ -214,6 +215,7 @@ fn on_comment(e, subject) {
 | `config("KEY")` | A value the user configured. `()` when it was never set and has no default — check `v == () \|\| v == ""` before using an optional text value. |
 | `guild_name()`, `status_name(slug[, "ko"\|"en"])`, `type_name(prefix)`, `link(kind, id)` | Guild facts read by the core — events carry slugs, people read names. Unknown slugs come back unchanged. `link` uses `OPENGUILD_WEB_BASE` when set, otherwise an in-app path. |
 | `status_info(slug)`, `type_info(prefix)` | The same as maps: `#{ slug, ko, en, color, done, order }` and `#{ prefix, description, color }`. Take this when the language of the place you are sending to is not this machine's setting, or to ask `done` ("does this status count as finished?") instead of hard-coding slugs. Type files hold one description, so types have no language choice. |
+| `runtime()` | Where this run happens: `"cli"`, `"gui"` (the app) or `"server"` — the same names as `scope`. Use it when one plugin should act differently per place (quiet in the CLI, a notice in the app). In a test file it is `""` until `set_runtime("gui")` sets it (reset for each test). |
 | `now()`, `ago(ts)`, `truncate(s, n)`, `plain_text(md)` | Time and text helpers. `truncate` counts characters, not bytes. |
 | `import "path" as name` | Share helper files between plugins — outside the folder is allowed. The path must be a literal; consent is asked once and not re-asked when those files change (the consent screen says so). |
 
@@ -251,7 +253,7 @@ before phase. It returns `#{ lines, commands, blocked, instead, changes, problem
 failures that are otherwise only reported (undeclared permission, unknown action name, a throwing
 script).
 
-`tick("line id")` runs a scheduled (`every`) line, and `set_query(of, q, [items])` sets what `query(of, q)` returns in this test — a query the test did not set shows up in `problems`. `set_answer(true)` sets what `ask()` returns in this test (no when not set; nothing is shown). `tick` returns `#{ lines, commands, problems }`. Both work without a guild.
+`tick("line id")` runs a scheduled (`every`) line, and `set_query(of, q, [items])` sets what `query(of, q)` returns in this test — a query the test did not set shows up in `problems`. `set_answer(true)` sets what `ask()` returns in this test (no when not set; nothing is shown). `set_runtime("gui")` sets what `runtime()` returns — in the test file and the plugin's script — for this test. `tick` returns `#{ lines, commands, problems }`. Both work without a guild.
 
 ## CLI
 

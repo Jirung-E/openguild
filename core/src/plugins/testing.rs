@@ -135,6 +135,10 @@ impl Fire {
         self.answer
             .0
             .store(false, std::sync::atomic::Ordering::SeqCst);
+        // DEV-494: 시험마다 어디서 도는지 모르는 상태에서 시작한다 — 앞 시험의 `set_runtime` 이 새지 않게.
+        if let Some(sc) = self.plugin.compiled.as_deref() {
+            sc.clear_runtime();
+        }
     }
 }
 
@@ -191,6 +195,11 @@ impl Hooks for Fire {
         }
     }
 
+    fn set_runtime(&self, scope: super::Scope) {
+        if let Some(sc) = self.plugin.compiled.as_deref() {
+            sc.set_runtime(scope);
+        }
+    }
     fn set_answer(&self, yes: bool) {
         self.answer
             .0
@@ -409,6 +418,7 @@ pub fn run_tests(p: &Plugin) -> Result<Vec<TestResult>, String> {
             .cloned()
             .unwrap_or_default();
         hooks.reset();
+        script.clear_runtime();
         out.push(TestResult {
             file,
             name: name.clone(),
@@ -668,6 +678,65 @@ fn test_no_by_default() {
         let results = run_tests(&p).unwrap();
         assert_eq!(results.len(), 2);
         assert!(results.iter().all(|t| t.failure.is_none()), "{results:?}");
+        let _ = std::fs::remove_dir_all(&g);
+    }
+
+    /// DEV-494: 시험에서 `set_runtime` 으로 어디서 도는 셈 칠지 정한다 — 플러그인 스크립트의 `runtime()` 도
+    /// 그 값이고, 시험마다 처음(빈 글)으로 돌아간다.
+    #[test]
+    fn set_runtime_reaches_the_plugin_script_and_resets_per_test() {
+        let def = r#"
+name = "p"
+scope = ["cli", "gui"]
+scripts = ["main.rhai"]
+permissions = ["notify"]
+
+[[handlers]]
+post = ["quest.created"]
+call = "h"
+"#;
+        let script = r#"
+fn h(e) { if runtime() == "gui" { notify("앱에서") } }
+"#;
+        let test_src = r#"
+fn test_a_gui() {
+    set_runtime("gui");
+    assert_eq(runtime(), "gui");
+    assert_eq(fire("quest.created", #{ quest: #{ id: "DEV-1" } }).commands.len(), 1);
+}
+fn test_b_unset_again() {
+    assert_eq(runtime(), "");
+    assert_eq(fire("quest.created", #{ quest: #{ id: "DEV-1" } }).commands.len(), 0);
+}
+fn test_c_cli() {
+    set_runtime("cli");
+    assert_eq(fire("quest.created", #{ quest: #{ id: "DEV-1" } }).commands.len(), 0);
+}
+fn test_d_bad_name() {
+    set_runtime("web");
+}
+"#;
+        let g = guild(
+            "runtime",
+            &[
+                (MANIFEST, def),
+                ("main.rhai", script),
+                ("main.test.rhai", test_src),
+            ],
+        );
+        let p = loaded(&g);
+        let results = run_tests(&p).unwrap();
+        assert_eq!(results.len(), 4);
+        for t in &results {
+            if t.name == "test_d_bad_name" {
+                assert!(
+                    t.failure.as_deref().unwrap_or("").contains("set_runtime"),
+                    "{t:?}"
+                );
+            } else {
+                assert!(t.failure.is_none(), "{t:?}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&g);
     }
 

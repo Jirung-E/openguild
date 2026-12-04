@@ -247,6 +247,8 @@ pub struct Script {
     guild: std::sync::Arc<Mutex<super::info::GuildInfo>>,
     /// `query()` 가 읽을 곳. 적재 뒤에 정한다([`Script::set_query_source`]).
     query: std::sync::Arc<QueryCell>,
+    /// DEV-494: 어디서 도나(`cli` · `gui` · `server`). 적재 때 정한다([`Script::set_runtime`]). 모르면 빈 글.
+    runtime: std::sync::Arc<Mutex<String>>,
 }
 
 /// `query()` 가 목록을 얻는 곳 — 실제로는 길드, 시험에서는 시험이 정한 값이다.
@@ -339,15 +341,17 @@ impl Script {
         let commands = std::sync::Arc::new(Mutex::new(Vec::new()));
         let guild = std::sync::Arc::new(Mutex::new(super::info::GuildInfo::default()));
         let query = std::sync::Arc::new(QueryCell::default());
+        let runtime = std::sync::Arc::new(Mutex::new(String::new()));
         let mut engine = sandboxed_engine(
             deadline.clone(),
             config.clone(),
             commands.clone(),
             guild.clone(),
             query.clone(),
+            runtime.clone(),
         );
         if let Some(h) = hooks {
-            register_test(&mut engine, h);
+            register_test(&mut engine, h, runtime.clone());
         }
         // 불러올 것을 먼저 모듈로 만든다. 서로 부르는 경우가 있으므로 될 때까지 되풀이한다.
         let mut resolver = rhai::module_resolvers::StaticModuleResolver::new();
@@ -417,6 +421,7 @@ impl Script {
             commands,
             guild,
             query,
+            runtime,
         })
     }
 
@@ -444,6 +449,20 @@ impl Script {
     pub fn set_guild(&self, root: &Path) {
         if let Ok(mut g) = self.guild.lock() {
             g.set_root(root);
+        }
+    }
+
+    /// DEV-494: 어디서 도는지 — 스크립트의 `runtime()` 이 돌려준다. 적재 때 한 번 정한다.
+    pub fn set_runtime(&self, scope: super::Scope) {
+        if let Ok(mut r) = self.runtime.lock() {
+            *r = scope.as_str().to_string();
+        }
+    }
+
+    /// DEV-494: 어디서 도는지 모르는 상태로 — `plugin test` 가 시험 함수마다 되돌린다.
+    pub fn clear_runtime(&self) {
+        if let Ok(mut r) = self.runtime.lock() {
+            r.clear();
         }
     }
 
@@ -602,9 +621,14 @@ fn sandboxed_engine(
     commands: std::sync::Arc<Mutex<Vec<Command>>>,
     guild: std::sync::Arc<Mutex<super::info::GuildInfo>>,
     query: std::sync::Arc<QueryCell>,
+    runtime: std::sync::Arc<Mutex<String>>,
 ) -> Engine {
     let mut e = Engine::new();
     register_info(&mut e, guild);
+    // DEV-494: 어디서 도나 — `cli` · `gui` · `server`(정의의 `scope` 이름). 모르면 빈 글.
+    e.register_fn("runtime", move || -> String {
+        runtime.lock().map(|r| r.clone()).unwrap_or_default()
+    });
     // 샌드박스에서 길드를 읽는 유일한 길 — 읽기뿐이고, 권한을 적은 플러그인만 열린다.
     {
         let deadline = deadline.clone();
@@ -775,6 +799,8 @@ pub trait Hooks: Send + Sync {
 
     /// DEV-479: `ask()` 가 이 시험 동안 받을 답. 정하지 않으면 아니요.
     fn set_answer(&self, _yes: bool) {}
+    /// DEV-494: 시험이 `set_runtime(이름)` 을 불렀다 — 플러그인 스크립트의 `runtime()` 도 그 값이 되게.
+    fn set_runtime(&self, _scope: super::Scope) {}
 
     /// DEV-458: 시간마다 도는 줄(`every`) 하나를 돌린다.
     fn tick(&self, _line: &str) -> Result<Value, String> {
@@ -787,7 +813,36 @@ pub trait Hooks: Send + Sync {
 
 /// 시험 파일에만 있는 함수들. `fire` 는 위 훅으로 가고, `assert*` 는 **던진다** — 던지면 그
 /// 시험이 실패로 잡힌다.
-fn register_test(e: &mut Engine, hooks: std::sync::Arc<dyn Hooks>) {
+fn register_test(
+    e: &mut Engine,
+    hooks: std::sync::Arc<dyn Hooks>,
+    runtime: std::sync::Arc<Mutex<String>>,
+) {
+    // DEV-494: 어디서 도는 셈 칠지 — 시험 파일과 플러그인 스크립트의 `runtime()` 이 이 값을 돌려준다. 시험은
+    // 기본으로 빈 글(어디도 아님).
+    let h = hooks.clone();
+    e.register_fn(
+        "set_runtime",
+        move |name: &str| -> Result<(), Box<rhai::EvalAltResult>> {
+            let scope = match name {
+                "cli" => super::Scope::Cli,
+                "gui" => super::Scope::Gui,
+                "server" => super::Scope::Server,
+                _ => {
+                    return Err(crate::tf!(
+                        "set_runtime: `cli` · `gui` · `server` 가운데 하나여야 합니다 — `{name}`",
+                        "set_runtime: must be one of `cli`, `gui`, `server` — `{name}`"
+                    )
+                    .into());
+                }
+            };
+            if let Ok(mut r) = runtime.lock() {
+                *r = name.to_string();
+            }
+            h.set_runtime(scope);
+            Ok(())
+        },
+    );
     let h = hooks.clone();
     e.register_fn(
         "fire",
@@ -1336,6 +1391,23 @@ mod tests {
                 Ok(sc) => sc.call_handler("h", &ev(), &Default::default()).is_err(),
             };
             assert!(blocked, "밖으로 나가는 길이 열려 있다: {src}");
+        }
+    }
+
+    /// DEV-494: `runtime()` 은 적재 때 정한 곳(cli · gui · server), 정하지 않았으면 빈 글.
+    #[test]
+    fn runtime_tells_where_the_script_runs() {
+        let sc = Script::compile_source(r#"fn h(e) { send("x", #{ at: runtime() }); }"#).unwrap();
+        let got = sc.call_handler("h", &ev(), &Default::default()).unwrap();
+        assert_eq!(got[0].body["at"], "");
+        for (scope, name) in [
+            (super::super::Scope::Cli, "cli"),
+            (super::super::Scope::Gui, "gui"),
+            (super::super::Scope::Server, "server"),
+        ] {
+            sc.set_runtime(scope);
+            let got = sc.call_handler("h", &ev(), &Default::default()).unwrap();
+            assert_eq!(got[0].body["at"], name);
         }
     }
 

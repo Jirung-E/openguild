@@ -426,6 +426,9 @@ fn run(
     let mut vars = values.clone();
     vars.insert("OPENGUILD_PLUGIN_DIR".to_string(), plugin_dir.clone());
     vars.insert("OPENGUILD_PLUGIN_DATA_DIR".to_string(), data_dir.clone());
+    // DEV-494: 어디서 도나(cli · gui · server) — `${OPENGUILD_RUNTIME}` 로도 쓴다.
+    let runtime = plugin.runtime.map(|s| s.as_str()).unwrap_or("");
+    vars.insert("OPENGUILD_RUNTIME".to_string(), runtime.to_string());
     let exe =
         crate::plugins::expand_env_with(command, &vars).map_err(|e| format!("{command}: {e}"))?;
     let argv = args
@@ -480,6 +483,8 @@ fn run(
         // 훅이 중간에 `cd` 하면 자동 탐색은 깨지지만 이 값은 산다. 탐색은 위로 올라가므로
         // 길드 안의 길드를 잘못 잡을 수도 있다(admin: 처방에서 `--guild` 를 걷지 말 것).
         .env("OPENGUILD_GUILD_DIR", &guild_dir)
+        // DEV-494: 훅이 어디서 불렸는지 — `cli` · `gui` · `server`. 같은 훅이 CLI 에서는 조용히, 앱에서는 알리게.
+        .env("OPENGUILD_RUNTIME", runtime)
         // DEV-401: 훅이 부른 `openguild` 가 이 목록을 이어 받는다 — 같은 훅이 다시 불리지 않게.
         .env(crate::events::origin::ENV, origin.to_env())
         .stdin(Stdio::piped())
@@ -715,6 +720,7 @@ mod tests {
             imports: Vec::new(),
             folder: Default::default(),
             source: None,
+            runtime: None,
         }
     }
 
@@ -1160,6 +1166,33 @@ mod tests {
             ["먼저".to_string(), p.def.name.clone()],
             "{got}"
         );
+    }
+
+    /// DEV-494: 훅은 어디서 불렸는지(`OPENGUILD_RUNTIME`)를 환경변수로도, 인자의 `${...}` 로도 받는다.
+    #[cfg(unix)]
+    #[test]
+    fn run_tells_the_hook_where_it_runs() {
+        if !crate::test_env::have_sh() {
+            return;
+        }
+        let lab = RunLab::new("run-runtime");
+        let mut p = lab.plugin(Action::Run {
+            command: "sh".into(),
+            args: vec![
+                "-c".into(),
+                "printf '%s/%s' \"$OPENGUILD_RUNTIME\" \"$1\" > rt.txt".into(),
+                "sh".into(),
+                "${OPENGUILD_RUNTIME}".into(),
+            ],
+            timeout_ms: Some(5_000),
+            os: Default::default(),
+        });
+        p.runtime = Some(Scope::Server);
+        Outbound::new()
+            .deliver_first(&p, &event(), &body(), &BTreeMap::new())
+            .unwrap();
+        let got = std::fs::read_to_string(lab.cwd().join("rt.txt")).unwrap();
+        assert_eq!(got, "server/server");
     }
 
     /// BUG-336: **실패하면 훅이 한 말이 보인다** — stderr 를 먼저, 끝부분만.

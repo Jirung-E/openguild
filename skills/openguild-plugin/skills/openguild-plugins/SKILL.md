@@ -78,6 +78,9 @@ Ask, or infer from what they said:
   - `gui` — the desktop app only. Right for anything that interrupts a person
     (a desktop notification on a CLI batch of 20 quests fires 20 times).
   - `server` — applies to **everyone using that server**, not just them.
+  - One plugin in several places can still tell them apart: `runtime()` in the
+    script and `$OPENGUILD_RUNTIME` in a `run` hook give `cli` / `gui` /
+    `server` ("notify in the app, stay quiet in the CLI").
 - **`post` or `run`.** Those two actions are all the core owns. Slack, Discord,
   email, Telegram, an AI call — all of them are a `post` to that service's URL,
   or a `run` of a program the user writes. Do not look for a Slack action;
