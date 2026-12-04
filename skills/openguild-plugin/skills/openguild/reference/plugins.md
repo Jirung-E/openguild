@@ -151,7 +151,7 @@ Two events are not changes to the guild:
 
 - **`guild.entered`** — each time the app or the web UI enters the guild: opening it, switching
   to it, connecting to a remote server, opening the web UI. Moving between screens of the same
-  guild is not entering; going back to the home screen and in again is. `e.via` is `app` or
+  guild or reloading the page is not entering; going back to the home screen and in again is. `e.via` is `app` or
   `web`. For a local guild the app's plugins (`scope: gui`) take it; on a remote server the
   server's plugins (`scope: server`) do, and their `notify` shows in the window that entered.
   The CLI never raises it (it opens and closes the guild on every command).
