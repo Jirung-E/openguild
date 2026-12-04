@@ -10,7 +10,13 @@
 // 사용(하위호환 유지): import { showToast } from '$lib/stores/toast';
 
 import { get, writable } from 'svelte/store';
-import { noticeHref, recordAppNotice, refreshInbox, type NoticeAction } from './inbox';
+import {
+	forgetGuildInbox,
+	noticeHref,
+	recordAppNotice,
+	refreshInbox,
+	type NoticeAction
+} from './inbox';
 import { isChildWindow, readLabel } from './windowKind';
 
 export type ToastVariant = 'error' | 'success' | 'info';
@@ -84,6 +90,23 @@ export function dismissNotif(id: string) {
 }
 
 let toastSeq = 1;
+
+/** BUG-411: 이 카드는 지금 길드의 일인가 — 플러그인 알림 · 실패, 문서로 가는 알림, 길드 DB 버전 알림. */
+function isGuildNotif(n: Notif): boolean {
+	if (n.kind === 'schema') return true;
+	if (n.kind !== 'toast') return false;
+	return !!(n.plugin || n.problem || n.href);
+}
+
+/**
+ * BUG-411: 길드를 나갔다(웰컴) — 그 길드의 알림을 내린다. 웰컴은 어느 길드에도 있지 않은 곳이라 남아 있으면 어느
+ * 길드 일인지 헷갈린다(admin). 길드와 상관없는 알림(새 버전, "길드를 열 수 없음" 같은 앱 알림)은 남긴다 — 웰컴으로
+ * 온 까닭을 알려 주는 알림일 수 있다. 알림함은 닫고 길드 알림을 비운다.
+ */
+export function leaveGuildNotices(): void {
+	for (const n of get(notifications)) if (isGuildNotif(n)) dismissNotif(n.id);
+	forgetGuildInbox();
+}
 
 /**
  * 텍스트 토스트 표시. durationMs<=0 이면 자동 소멸 안 함. 반환: notif id.

@@ -219,6 +219,15 @@ export function closeInbox() {
 	void markAllRead();
 }
 
+/**
+ * BUG-411: 길드를 나갔다(웰컴) — 그 길드의 알림함을 내린다. 열려 있으면 닫고(읽음 표시는 길드 파일이라 나간 뒤엔
+ * 손대지 않는다), 길드 알림 목록을 비운다. 앱 알림은 길드와 상관없어 남긴다. 다시 들어가면 `refreshInbox` 가 채운다.
+ */
+export function forgetGuildInbox() {
+	inboxOpen.set(false);
+	guild.set({ notices: [], unread: 0, unread_problems: 0 });
+}
+
 export function toggleInbox() {
 	if (get(inboxOpen)) closeInbox();
 	else openInbox();

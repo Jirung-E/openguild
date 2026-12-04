@@ -48,7 +48,7 @@
 	// 스택으로. 업데이트·스키마 watcher 도 이 호스트가 내장(이전의 UpdateBanner/
 	// SchemaAheadBanner 껍데기 컴포넌트 제거).
 	import ToastHost from '$lib/components/ToastHost.svelte';
-	import { listenPluginNotices, showToast } from '$lib/stores/toast';
+	import { leaveGuildNotices, listenPluginNotices, showToast } from '$lib/stores/toast';
 	import { answerPluginAsk, pluginAsks, startPluginAsks } from '$lib/stores/pluginAsks';
 	import { isLocalTauri } from '$lib/api/transport';
 	// DEV-074 fix13: window 스크롤 overlay — 컨텐츠 폭 차지 X.
@@ -347,6 +347,10 @@
 		if (!$isChildWindow) recordRecentDocHref(href);
 	}
 	afterNavigate(trackRecentDoc);
+	// BUG-411: 웰컴으로 나가면 그 길드의 알림을 내린다.
+	afterNavigate(() => {
+		if ($page.url.pathname === '/welcome') leaveGuildNotices();
+	});
 	// DEV-489: 길드에 들어갔으면 플러그인에 알린다(`guild.entered`) — 같은 길드 안의 이동은 거른다.
 	afterNavigate(() => void noteGuildEntered($page.url.pathname));
 	onMount(trackRecentDoc);
