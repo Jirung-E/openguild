@@ -20,7 +20,8 @@ each machine. A plugin arriving by `git pull` does not run until someone here
 allows it.
 
 > **Field reference lives in one place.** Every field, every script call and the
-> full event vocabulary are in the `openguild` skill's `reference/plugins.md`.
+> full event vocabulary are in the `openguild` skill's `reference/plugins.md`
+> — the same text is bundled in the CLI: `openguild docs show plugins --full`.
 > Read it before writing a definition. This skill is the *procedure* — what to
 > decide, in what order, and how to prove the thing works. Don't restate the
 > field tables here; they drift.
@@ -311,7 +312,7 @@ the editor, built from the events this build actually knows.
 - **A `run` hook must never write into its own folder.** Its working directory
   is the guild root, not the plugin folder, precisely because of the rule above:
   a hook that wrote a log next to itself changed the fingerprint and **silently
-  revoked its own consent** after one run (BUG-279). Write output to
+  revoked its own consent** after one run. Write output to
   `"$OPENGUILD_PLUGIN_DATA_DIR/…"` by **absolute path** — a relative path lands in
   the guild root and shows up in the user's `git status`. Never write under `.guild`
   directly (use `openguild` commands). To reach a file that ships with the plugin,
@@ -357,7 +358,7 @@ the editor, built from the events this build actually knows.
   If the point is a visible result, the same command line has to write it back
   (`… | openguild --guild "$OPENGUILD_GUILD_DIR" quest comment add …`). Say so
   in the input's `help`: a user reading "e.g. `claude -p`" will type exactly
-  that and then report the plugin as broken (BUG-335).
+  that and then report the plugin as broken.
 - **`send` is for `post` actions and `run` is for `run` actions.** Calling the
   wrong one, or naming an action that does not exist, does nothing at run time —
   the line just goes quiet. `openguild plugin check` catches both.
@@ -384,7 +385,7 @@ the editor, built from the events this build actually knows.
   ```
 
   This applies to a one-line `sh -c …` just as much as to a script file — that
-  is how the one example without a `.sh` got missed (BUG-308). Write the `.ps1`
+  is how the one example without a `.sh` got missed. Write the `.ps1`
   in **ASCII** (Windows PowerShell 5.1 reads a BOM-less script in the system
   code page) and read stdin as UTF-8 explicitly —
   `New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding($false)))`
@@ -557,8 +558,10 @@ In this order:
 
 ## Reference
 
-- **Field reference: the `openguild` skill's `reference/plugins.md`.** Every
-  field, every script call, the event vocabulary. Read it before writing TOML.
+- **Field reference: the `openguild` skill's `reference/plugins.md`** (also
+  `openguild docs show plugins --full`; this guide is `openguild docs show
+  plugin-guide --full`). Every field, every script call, the event vocabulary.
+  Read it before writing TOML.
 - Working examples in `examples/plugins/` of the openguild repo — the folder
   itself works as a source (`openguild plugin source add <repo>/examples/plugins`):
   - `telegram-quest-status` — post + script + tag filter + `inputs`, with tests

@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod attachments;
 pub mod campaigns;
+pub mod changes;
 pub mod comments;
 pub mod events;
 pub mod highlights;
@@ -232,6 +233,11 @@ pub fn create_router(store: Store) -> Router {
             "/api/quests/by/{slug}/comments/{id}/pinned",
             post(comments::toggle_pinned),
         )
+        // DEV-498: 기본 접힘.
+        .route(
+            "/api/quests/by/{slug}/comments/{id}/fold",
+            post(comments::set_fold),
+        )
         .route(
             "/api/quests/by/{slug}/memo",
             get(comments::get_memo).put(comments::set_memo),
@@ -254,6 +260,10 @@ pub fn create_router(store: Store) -> Router {
         .route(
             "/api/campaigns/{slug}/comments/{id}/pinned",
             post(comments::camp_toggle_pinned),
+        )
+        .route(
+            "/api/campaigns/{slug}/comments/{id}/fold",
+            post(comments::camp_set_fold),
         )
         .route(
             "/api/campaigns/{slug}/memo",
@@ -373,6 +383,8 @@ pub fn create_router(store: Store) -> Router {
         .route("/api/plugin-asks", get(plugin_asks::wait))
         // DEV-489 · DEV-490: 바뀐 일 없이 이벤트 — 커스텀 이벤트 일으키기, 원격 앱 · 웹이 길드에 들어감.
         .route("/api/events/fire", post(events::fire))
+        // DEV-495: 파일이 바뀐 것을 열린 화면에 밀어 준다(SSE).
+        .route("/api/changes", get(changes::stream))
         .route("/api/events/entered", post(events::entered))
         .route("/api/plugin-asks/{id}", post(plugin_asks::answer))
         // DEV-443: 개인 형광펜 — 대상은 `?target=quest:DEV-001` 처럼.

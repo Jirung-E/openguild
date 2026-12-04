@@ -30,6 +30,10 @@ export interface CommentEntry {
 	pinned?: boolean;
 	/** DEV-182: 본문 편집 시각. 한 번도 수정 안 했으면 undefined. */
 	edited_at?: string;
+	/** DEV-498: 본문을 처음부터 접어 보인다(플러그인 · CLI 가 정한 모두의 기본값). */
+	folded?: boolean;
+	/** DEV-498: 밑의 답글을 처음부터 접어 보인다. */
+	replies_folded?: boolean;
 }
 
 export interface CommentsListResponse {
@@ -69,7 +73,9 @@ function makeCommentsApi(base: (slug: string) => string) {
 		// DEV-435: baseBody = 편집을 시작할 때 본 글 — 그사이 남이 고친 것과 합치거나 같은 줄이면 EditConflictError.
 		updateComment: (slug: string, id: number, body: string, baseBody?: string) =>
 			api.patch<CommentEntry>(`${base(slug)}/comments/${id}`, { body, base_body: baseBody }),
-		deleteComment: (slug: string, id: number) => api.delete(`${base(slug)}/comments/${id}`),
+		// DEV-497: withReplies = 그 밑의 답글까지 모두 지운다.
+		deleteComment: (slug: string, id: number, withReplies = false) =>
+			api.delete(`${base(slug)}/comments/${id}${withReplies ? '?replies=true' : ''}`),
 		// DEV-108: 이모지 반응 토글 — 갱신된 entry 반환.
 		toggleReaction: (slug: string, id: number, emoji: string, author: string) =>
 			api.post<CommentEntry>(`${base(slug)}/comments/${id}/reactions`, { emoji, author }),

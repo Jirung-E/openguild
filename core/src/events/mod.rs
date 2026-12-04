@@ -280,6 +280,11 @@ impl PreOutcome {
     pub fn int(&self, field: &str) -> Option<i64> {
         self.changes.get(field)?.as_i64()
     }
+
+    /// DEV-498: 바뀐 참/거짓 하나.
+    pub fn flag(&self, field: &str) -> Option<bool> {
+        self.changes.get(field)?.as_bool()
+    }
 }
 
 /// 이벤트를 실제로 받아 처리하는 쪽. 플러그인 적재기가 구현한다([[DEV-375]]).

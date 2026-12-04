@@ -127,6 +127,8 @@ pub async fn add_entry(
     if let Some(t) = pre.text("body") {
         body_trimmed = t;
     }
+    // DEV-498: 퀘스트 댓글과 같이 처음부터 접어 둘 수 있다.
+    let (pre_folded, pre_replies_folded) = (pre.flag("folded"), pre.flag("replies_folded"));
     let _g = store.lock_docs(&[DocKey::campaign(slug)]).await?;
     super::require_campaign(store, slug).await?;
     let _ = journal::append(
@@ -159,6 +161,8 @@ pub async fn add_entry(
         resolved: false,
         pinned: false,
         edited_at: None,
+        folded: pre_folded.unwrap_or(false),
+        replies_folded: pre_replies_folded.unwrap_or(false),
     };
     entries.push(entry.clone());
     repo::write_entries_at(&path, &entries).map_err(|e| AppError::save_failed(slug, e))?;
@@ -416,6 +420,57 @@ pub async fn toggle_pinned(store: &Store, slug: &str, id: u64) -> AppResult<Comm
         || json!({ "target": payload::target("campaign", slug), "comment": payload::comment(&updated) }),
     );
     Ok(updated)
+}
+
+/// DEV-498: 기본 접힘 — 퀘스트 쪽 `comments::set_comment_fold` 와 같다.
+pub async fn set_fold(
+    store: &Store,
+    slug: &str,
+    id: u64,
+    folded: Option<bool>,
+    replies_folded: Option<bool>,
+) -> AppResult<CommentEntry> {
+    let _g = store.lock_docs(&[DocKey::campaign(slug)]).await?;
+    let _ = journal::append(
+        &store.journal_pool,
+        "set_campaign_comment_fold",
+        &json!({ "slug": slug, "id": id, "folded": folded, "replies_folded": replies_folded }),
+        None::<&serde_json::Value>,
+    )
+    .await
+    .map_err(AppError::Internal)?;
+    let path = store.paths.campaign_comments_path(slug);
+    let mut entries = repo::read_entries_at(&path).map_err(AppError::Internal)?;
+    let entry = entries
+        .iter_mut()
+        .find(|e| e.id == id)
+        .ok_or_else(|| AppError::NotFound(format!("comment {id} not found for {slug}")))?;
+    if let Some(v) = folded {
+        entry.folded = v;
+    }
+    if let Some(v) = replies_folded {
+        entry.replies_folded = v;
+    }
+    let updated = entry.clone();
+    repo::write_entries_at(&path, &entries).map_err(|e| AppError::save_failed(slug, e))?;
+    let _ = crate::file_mtime::touch(store, &path).await;
+    Ok(updated)
+}
+
+/// DEV-497: 댓글과 그 밑의 답글을 모두 지운다 — 퀘스트 쪽
+/// `comments::delete_comment_thread` 와 같은 방식(가장 깊은 답글부터 하나씩).
+pub async fn delete_thread(store: &Store, slug: &str, id: u64) -> AppResult<Vec<u64>> {
+    let entries = list_entries(store, slug)?;
+    if !entries.iter().any(|e| e.id == id) {
+        return Err(AppError::NotFound(format!(
+            "comment {id} not found for campaign {slug}"
+        )));
+    }
+    let order = crate::services::comments::thread_delete_order(&entries, id);
+    for &each in &order {
+        delete_entry(store, slug, each).await?;
+    }
+    Ok(order)
 }
 
 /// 메모 읽기. 부재 시 None.

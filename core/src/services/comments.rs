@@ -181,6 +181,8 @@ pub fn add_entry(
         resolved: false,
         pinned: false,
         edited_at: None,
+        folded: false,
+        replies_folded: false,
     };
     entries.push(entry.clone());
     repo::write_entries(&store.paths, slug, &entries).map_err(AppError::Internal)?;
@@ -218,6 +220,20 @@ pub fn delete_entry(store: &Store, slug: &str, id: u64) -> AppResult<()> {
         )));
     }
     repo::write_entries(&store.paths, slug, &filtered).map_err(AppError::Internal)
+}
+
+/// DEV-497: `id` 와 그 밑의 답글 전부 — **지울 순서대로**(가장 깊은 답글부터, `id` 는 맨 끝).
+/// 부모가 먼저 사라지면 답글이 잠깐이라도 부모 없이 남으므로 아래에서 위로 지운다.
+pub fn thread_delete_order(entries: &[CommentEntry], id: u64) -> Vec<u64> {
+    fn walk(entries: &[CommentEntry], id: u64, out: &mut Vec<u64>) {
+        for child in entries.iter().filter(|e| e.parent_id == Some(id)) {
+            walk(entries, child.id, out);
+        }
+        out.push(id);
+    }
+    let mut out = Vec::new();
+    walk(entries, id, &mut out);
+    out
 }
 
 #[cfg(test)]
@@ -295,6 +311,37 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].body, "first");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn thread_delete_order_goes_bottom_up() {
+        let mk = |id: u64, parent: Option<u64>| CommentEntry {
+            id,
+            ts: String::new(),
+            author: String::new(),
+            body: String::new(),
+            parent_id: parent,
+            reactions: Vec::new(),
+            discussion: false,
+            resolved: false,
+            pinned: false,
+            edited_at: None,
+            folded: false,
+            replies_folded: false,
+        };
+        // 1 ─ 2 ─ 4
+        //   └ 3
+        // 5 (남)
+        let es = vec![
+            mk(1, None),
+            mk(2, Some(1)),
+            mk(3, Some(1)),
+            mk(4, Some(2)),
+            mk(5, None),
+        ];
+        assert_eq!(thread_delete_order(&es, 1), vec![4, 2, 3, 1]);
+        assert_eq!(thread_delete_order(&es, 2), vec![4, 2]);
+        assert_eq!(thread_delete_order(&es, 5), vec![5]);
     }
 
     #[tokio::test]

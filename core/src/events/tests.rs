@@ -1416,6 +1416,8 @@ fn comment_payload_spreads_reactions_for_scripts() {
         resolved: false,
         pinned: false,
         edited_at: None,
+        folded: false,
+        replies_folded: false,
     };
     assert_eq!(
         super::payload::comment(&entry)["reactions"],

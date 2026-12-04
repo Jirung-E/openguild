@@ -495,6 +495,22 @@ describe('TauriTransport', () => {
 		).toEqual({ cmd: 'fire_guild_entered', args: { via: 'app' } });
 	});
 
+	it('routeToInvoke — 댓글 삭제의 ?replies=true 를 넘긴다 (DEV-497)', () => {
+		const r = (path: string) => __test_only.routeToInvoke({ method: 'DELETE', path });
+		expect(r('/api/quests/by/DEV-001/comments/3')).toEqual({
+			cmd: 'delete_comment',
+			args: { slug: 'DEV-001', id: 3, replies: false }
+		});
+		expect(r('/api/quests/by/DEV-001/comments/3?replies=true')).toEqual({
+			cmd: 'delete_comment',
+			args: { slug: 'DEV-001', id: 3, replies: true }
+		});
+		expect(r('/api/campaigns/C-001/comments/3?replies=true')).toEqual({
+			cmd: 'delete_campaign_comment',
+			args: { slug: 'C-001', id: 3, replies: true }
+		});
+	});
+
 	it('routeToInvoke — meta 양쪽 매핑', () => {
 		expect(__test_only.routeToInvoke({ method: 'GET', path: '/api/quest-types' })).toEqual({
 			cmd: 'list_quest_types',

@@ -1395,9 +1395,15 @@ const DICT: Record<string, { ko: string; en: string }> = {
 	},
 	'comment.replyToDeleted': { ko: '삭제된 댓글에 대한 답글', en: 'Reply to a deleted comment' },
 	'comment.deleteTitle': { ko: '댓글 삭제', en: 'Delete comment' },
-	'comment.deleteMsg': {
-		ko: '이 댓글을 삭제할까요? (답글이 있다면 그대로 남고 안내가 표시됩니다)',
-		en: 'Delete this comment? (any replies are kept with a notice)'
+	'comment.deleteMsgNoReplies': { ko: '이 댓글을 삭제할까요?', en: 'Delete this comment?' },
+	// DEV-497: 답글이 있으면 체크박스가 함께 나온다.
+	'comment.deleteMsgReplies': {
+		ko: '이 댓글을 삭제할까요? 체크하지 않으면 답글은 그대로 남고 안내가 표시됩니다.',
+		en: 'Delete this comment? Unless checked, its replies are kept with a notice.'
+	},
+	'comment.deleteWithReplies': {
+		ko: '답글 {n}개까지 모두 삭제',
+		en: 'Also delete all {n} replies'
 	},
 	'comment.ruleLinkPrefix': { ko: '규칙 · ', en: 'Rule · ' },
 	'comment.bookLinkPrefix': { ko: '도서관 · ', en: 'Library · ' },

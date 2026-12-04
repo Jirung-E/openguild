@@ -818,6 +818,8 @@ pub fn run() {
             commands::dismiss_notice,
             commands::clear_notices,
             commands::plugin_notices_ready,
+            // DEV-495: 파일 변화 → 화면
+            commands::watch_guild_changes,
             commands::wait_plugin_asks,
             commands::fire_guild_entered,
             commands::answer_plugin_ask,

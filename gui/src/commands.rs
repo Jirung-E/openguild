@@ -2227,6 +2227,43 @@ pub async fn mark_notices_seen(store: State<'_, Store>, at: String) -> Result<()
     openguild_core::notices::mark_seen(&store.paths, &at).map_err(|e| format!("{e:#}"))
 }
 
+/// DEV-495: 지금 길드의 파일 변화를 `guild-changed` 앱 이벤트로 보내기 시작한다(모든 창이 받는다).
+/// 창이 뜰 때마다 부른다 — 같은 길드면 이미 도는 것을 그대로 두고, 길드가 바뀌었으면 갈아 끼운다.
+#[tauri::command]
+pub fn watch_guild_changes(app: tauri::AppHandle, store: State<'_, Store>) {
+    use std::sync::Mutex;
+    use tauri::Emitter;
+    static RUNNING: Mutex<Option<(std::path::PathBuf, tauri::async_runtime::JoinHandle<()>)>> =
+        Mutex::new(None);
+    let root = store.paths.guild_root.clone();
+    let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    if running.as_ref().is_some_and(|(r, _)| *r == root) {
+        return;
+    }
+    if let Some((_, old)) = running.take() {
+        old.abort();
+    }
+    let w = openguild_core::watch::shared(&root);
+    let mut rx = w.subscribe();
+    let task = tauri::async_runtime::spawn(async move {
+        // 감시는 이 일이 쥐고 있다 — 길드가 바뀌어 멈추면 같이 놓는다.
+        let _w = w;
+        loop {
+            match rx.recv().await {
+                Ok(c) => {
+                    let _ = app.emit("guild-changed", &c);
+                }
+                // 밀려서 놓쳤다 — 화면이 전부 다시 읽게 한다.
+                Err(openguild_core::watch::RecvError::Lagged(_)) => {
+                    let _ = app.emit("guild-changed", serde_json::json!({ "what": "resync" }));
+                }
+                Err(openguild_core::watch::RecvError::Closed) => break,
+            }
+        }
+    });
+    *running = Some((root, task));
+}
+
 /// 화면이 플러그인 알림을 듣기 시작했다 — 그 전에 난 것을 받아 간다(시동 직후의 `every` 줄 등).
 #[tauri::command]
 pub fn plugin_notices_ready() -> Vec<serde_json::Value> {
@@ -2396,11 +2433,24 @@ pub async fn update_comment(
         .map_err(edit_err)
 }
 
+/// DEV-497: `replies` = 그 밑의 답글까지 모두 지운다.
 #[tauri::command]
-pub async fn delete_comment(store: State<'_, Store>, slug: String, id: u64) -> Result<(), String> {
-    openguild_core::ops::comments::delete_comment_entry(&store, &slug, id)
-        .await
-        .map_err(err)
+pub async fn delete_comment(
+    store: State<'_, Store>,
+    slug: String,
+    id: u64,
+    replies: Option<bool>,
+) -> Result<(), String> {
+    if replies.unwrap_or(false) {
+        openguild_core::ops::comments::delete_comment_thread(&store, &slug, id)
+            .await
+            .map(|_| ())
+            .map_err(err)
+    } else {
+        openguild_core::ops::comments::delete_comment_entry(&store, &slug, id)
+            .await
+            .map_err(err)
+    }
 }
 
 /// DEV-108: 이모지 반응 토글.
@@ -2503,10 +2553,18 @@ pub async fn delete_campaign_comment(
     store: State<'_, Store>,
     slug: String,
     id: u64,
+    replies: Option<bool>,
 ) -> Result<(), String> {
-    openguild_core::ops::campaign_comments::delete_entry(&store, &slug, id)
-        .await
-        .map_err(err)
+    if replies.unwrap_or(false) {
+        openguild_core::ops::campaign_comments::delete_thread(&store, &slug, id)
+            .await
+            .map(|_| ())
+            .map_err(err)
+    } else {
+        openguild_core::ops::campaign_comments::delete_entry(&store, &slug, id)
+            .await
+            .map_err(err)
+    }
 }
 
 #[tauri::command]

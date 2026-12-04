@@ -373,9 +373,10 @@ pub fn examples_url() -> String {
 }
 
 fn examples_hint() -> String {
+    // DEV-496: 설명서는 설치본 안에 있다 — 만드는 사람(에이전트 포함)이 소스를 찾으러 가지 않게 먼저 알려 준다.
     tf!(
-        "처음이라면 예제부터 — 복사해서 고쳐 쓰세요 (설치본에는 안 들어갑니다):\n  {}",
-        "New to this? Start from the examples — copy one and edit (they are not shipped with the install):\n  {}",
+        "만드는 법 (설치본에 들어 있음):\n  openguild docs show plugin-guide --full   # 순서와 시험\n  openguild docs show plugins --full        # 필드 · 스크립트 함수 · 이벤트 전부\n\n처음이라면 예제부터 — 복사해서 고쳐 쓰세요 (설치본에는 안 들어갑니다):\n  {}",
+        "How to write one (bundled with the install):\n  openguild docs show plugin-guide --full   # procedure and testing\n  openguild docs show plugins --full        # every field, script call and event\n\nNew to this? Start from the examples — copy one and edit (they are not shipped with the install):\n  {}",
         examples_url()
     )
 }
@@ -943,6 +944,9 @@ enum CommentCmd {
         id: u64,
         #[arg(long)]
         force: bool,
+        /// DEV-497: 그 밑의 답글까지 — 없으면 이 댓글만 지우고 답글은 남는다.
+        #[arg(long, help = tf!("그 밑의 답글까지 모두 삭제 (없으면 이 댓글만 지우고 답글은 남는다).", "Also delete every reply under it (without it only this comment goes; replies stay)."))]
+        with_replies: bool,
     },
     #[command(about = tf!("이모지 반응 토글 — 이미 눌렀으면 제거 (GUI 와 동일 시맨틱).", "Toggle an emoji reaction — removes it if already set (same semantics as the GUI)."))]
     React {
@@ -960,6 +964,16 @@ enum CommentCmd {
     Resolved { slug: String, id: u64 },
     #[command(about = tf!("상단 고정(pin) 토글 — quest/campaign 댓글 둘 다 지원.", "Toggle pin (pin to top) — supported for both quest and campaign comments."))]
     Pinned { slug: String, id: u64 },
+    /// DEV-498: 기본 접힘 — 모두에게 같은 시작값. 플러그인의 `run` 프로그램이 부르는 길.
+    #[command(about = tf!("기본 접힘 — 앱에서 이 댓글을 처음부터 접어 보인다(모두에게 같다, 사람이 펼치면 그 사람 화면에선 그쪽이 이긴다). 기본은 본문, --replies 면 밑의 답글. --off 로 푼다.", "Fold by default — the app shows this comment folded from the start (the same for everyone; a person who opens it keeps it open on their screen). The body by default, its replies with --replies. --off undoes it."))]
+    Fold {
+        slug: String,
+        id: u64,
+        #[arg(long, help = tf!("본문 대신 밑의 답글을 접는다.", "Fold the replies under it instead of the body."))]
+        replies: bool,
+        #[arg(long, help = tf!("접힘을 푼다.", "Undo the fold."))]
+        off: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -4195,6 +4209,43 @@ impl Backend {
         }
     }
 
+    /// DEV-498: 기본 접힘 — `None` 인 칸은 그대로.
+    fn comments_fold_scoped(
+        &self,
+        scope: CommentScope,
+        slug: &str,
+        id: u64,
+        folded: Option<bool>,
+        replies_folded: Option<bool>,
+    ) -> Result<openguild_core::repo::comments::CommentEntry> {
+        match self {
+            Backend::Http(c) => c.post(
+                &format!("{}/{id}/fold", comments_api_base(scope, slug)),
+                &serde_json::json!({ "folded": folded, "replies_folded": replies_folded }),
+            ),
+            Backend::Local(l) => match scope {
+                CommentScope::Quest => Self::map_err(l.rt.block_on(
+                    openguild_core::ops::comments::set_comment_fold(
+                        &l.store,
+                        slug,
+                        id,
+                        folded,
+                        replies_folded,
+                    ),
+                )),
+                CommentScope::Campaign => Self::map_err(l.rt.block_on(
+                    openguild_core::ops::campaign_comments::set_fold(
+                        &l.store,
+                        slug,
+                        id,
+                        folded,
+                        replies_folded,
+                    ),
+                )),
+            },
+        }
+    }
+
     fn comments_edit_scoped(
         &self,
         scope: CommentScope,
@@ -4259,6 +4310,35 @@ impl Backend {
                 )),
                 CommentScope::Campaign => Self::map_err(l.rt.block_on(
                     openguild_core::ops::campaign_comments::delete_entry(&l.store, slug, id),
+                )),
+            },
+        }
+    }
+
+    /// DEV-497: 답글까지 — 지운 id 를 지운 순서대로.
+    fn comments_delete_thread_scoped(
+        &self,
+        scope: CommentScope,
+        slug: &str,
+        id: u64,
+    ) -> Result<Vec<u64>> {
+        match self {
+            Backend::Http(c) => {
+                // 서버는 204 만 준다 — 지우기 전에 목록으로 순서를 계산해 둔다.
+                let before = self.comments_list_scoped(scope, slug)?;
+                let order = openguild_core::services::comments::thread_delete_order(&before, id);
+                c.delete_no_body_query(
+                    &format!("{}/{id}", comments_api_base(scope, slug)),
+                    &[("replies", "true")],
+                )?;
+                Ok(order)
+            }
+            Backend::Local(l) => match scope {
+                CommentScope::Quest => Self::map_err(l.rt.block_on(
+                    openguild_core::ops::comments::delete_comment_thread(&l.store, slug, id),
+                )),
+                CommentScope::Campaign => Self::map_err(l.rt.block_on(
+                    openguild_core::ops::campaign_comments::delete_thread(&l.store, slug, id),
                 )),
             },
         }
@@ -5684,25 +5764,50 @@ fn run_comment_cmd(c: &Backend, scope: CommentScope, sub: CommentCmd, json: bool
                 );
             }
         }
-        CommentCmd::Rm { slug, id, force } => {
-            if !force
-                && !confirm_delete(
-                    &tf!(
-                        "댓글 #{id} ({} {slug}) 을 삭제할까요? (y/N) ",
-                        "Delete comment #{id} ({} {slug})? (y/N) ",
-                        scope.noun()
-                    ),
-                    "--force",
-                )?
-            {
+        CommentCmd::Rm {
+            slug,
+            id,
+            force,
+            with_replies,
+        } => {
+            let prompt = if with_replies {
+                tf!(
+                    "댓글 #{id} ({} {slug}) 과 그 밑의 답글을 모두 삭제할까요? (y/N) ",
+                    "Delete comment #{id} ({} {slug}) and every reply under it? (y/N) ",
+                    scope.noun()
+                )
+            } else {
+                tf!(
+                    "댓글 #{id} ({} {slug}) 을 삭제할까요? (y/N) ",
+                    "Delete comment #{id} ({} {slug})? (y/N) ",
+                    scope.noun()
+                )
+            };
+            if !force && !confirm_delete(&prompt, "--force")? {
                 println!("{}", tf!("(취소)", "(cancelled)"));
                 return Ok(());
             }
-            c.comments_delete_scoped(scope, &slug, id)?;
-            if json {
-                json_println!(serde_json::json!({ "ok": true, "id": id }));
+            if with_replies {
+                let deleted = c.comments_delete_thread_scoped(scope, &slug, id)?;
+                if json {
+                    json_println!(serde_json::json!({ "ok": true, "id": id, "deleted": deleted }));
+                } else {
+                    println!(
+                        "{}",
+                        tf!(
+                            "✓ 댓글 #{id} 과 답글 {}개 삭제됨",
+                            "✓ comment #{id} and {} replies deleted",
+                            deleted.len().saturating_sub(1)
+                        )
+                    );
+                }
             } else {
-                println!("{}", tf!("✓ 댓글 #{id} 삭제됨", "✓ comment #{id} deleted"));
+                c.comments_delete_scoped(scope, &slug, id)?;
+                if json {
+                    json_println!(serde_json::json!({ "ok": true, "id": id }));
+                } else {
+                    println!("{}", tf!("✓ 댓글 #{id} 삭제됨", "✓ comment #{id} deleted"));
+                }
             }
         }
         CommentCmd::React {
@@ -5803,6 +5908,40 @@ fn run_comment_cmd(c: &Backend, scope: CommentScope, sub: CommentCmd, json: bool
                     tf!("미해결", "unresolved")
                 };
                 println!("{}", tf!("✓ 댓글 #{id} {}", "✓ comment #{id} {}", state));
+            }
+        }
+        CommentCmd::Fold {
+            slug,
+            id,
+            replies,
+            off,
+        } => {
+            let on = !off;
+            let (folded, replies_folded) = if replies {
+                (None, Some(on))
+            } else {
+                (Some(on), None)
+            };
+            let e = c.comments_fold_scoped(scope, &slug, id, folded, replies_folded)?;
+            if json {
+                json_println!(serde_json::json!({
+                    "ok": true,
+                    "id": id,
+                    "folded": e.folded,
+                    "replies_folded": e.replies_folded,
+                }));
+            } else {
+                let what = match (replies, on) {
+                    (false, true) => tf!("본문 기본 접힘", "body folded by default"),
+                    (false, false) => {
+                        tf!("본문 기본 접힘 풀림", "body no longer folded by default")
+                    }
+                    (true, true) => tf!("답글 기본 접힘", "replies folded by default"),
+                    (true, false) => {
+                        tf!("답글 기본 접힘 풀림", "replies no longer folded by default")
+                    }
+                };
+                println!("{}", tf!("✓ 댓글 #{id} {}", "✓ comment #{id} {}", what));
             }
         }
         CommentCmd::Pinned { slug, id } => {
@@ -9187,6 +9326,17 @@ fn handle_docs(
             "프로젝트 소개 (README.md)",
             include_str!("../../README.md"),
         ),
+        // DEV-496: 플러그인 설명서 — 스킬을 안 깐 에이전트도 소스를 뒤지지 않고 여기서 읽는다.
+        (
+            "plugins",
+            "플러그인 레퍼런스 — plugin.toml 필드 · 스크립트 함수 · 이벤트 전부",
+            include_str!("../../skills/openguild-plugin/skills/openguild/reference/plugins.md"),
+        ),
+        (
+            "plugin-guide",
+            "플러그인 만드는 순서 — 무엇을 정하고 어떻게 시험하는지",
+            include_str!("../../skills/openguild-plugin/skills/openguild-plugins/SKILL.md"),
+        ),
         (
             "changelog",
             "변경 이력 (CHANGELOG.md)",
@@ -9203,7 +9353,7 @@ fn handle_docs(
             ));
         } else {
             for (k, d, _) in DOCS {
-                println!("{k:<10} {d}");
+                println!("{k:<14} {d}");
             }
             println!(
                 "{}",
@@ -13715,6 +13865,8 @@ mod tests {
             resolved: false,
             pinned: false,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }
     }
 
@@ -15250,11 +15402,22 @@ scope = ["gui"]
         // 길드의 첫 DEV quest 는 실제로 DEV-001 이 되므로 특정 정보 노출이
         // 아님. 이 목록 밖의 새 ID 가 나타나면 이 repo 고유 서사("BUG-041
         // 후속" 류)일 가능성이 높으므로 테스트를 실패시켜 사람이 판단하게 함.
-        const DOC_ID_ALLOWLIST: &[&str] = &["DEV-001", "BUG-003", "BUG-045", "C-001"];
+        const DOC_ID_ALLOWLIST: &[&str] = &[
+            "DEV-001", "DEV-1", "BUG-003", "BUG-045", "C-001", "C-003", "BOOK-002",
+        ];
 
         for (name, body) in [
             ("USAGE.md", include_str!("../../docs/USAGE.md")),
             ("README.md", include_str!("../../README.md")),
+            // DEV-496: 플러그인 설명서도 다른 길드의 에이전트가 읽는다.
+            (
+                "plugins.md",
+                include_str!("../../skills/openguild-plugin/skills/openguild/reference/plugins.md"),
+            ),
+            (
+                "openguild-plugins/SKILL.md",
+                include_str!("../../skills/openguild-plugin/skills/openguild-plugins/SKILL.md"),
+            ),
         ] {
             let mut offset = 0usize;
             loop {

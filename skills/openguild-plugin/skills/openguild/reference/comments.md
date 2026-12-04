@@ -24,11 +24,12 @@ openguild quest comment list <slug> [--author <name>] [--since <ts>] [--until <t
 openguild quest comment show <slug> [--id <id> [--depth N] [--with-parents] | --all]
 openguild quest comment add <slug> --author <name> --file <PATH> [--parent-id <id>] [--discussion]
 openguild quest comment edit <slug> <id> --file <PATH>
-openguild quest comment remove <slug> <id>
+openguild quest comment remove <slug> <id> [--with-replies]   # replies stay unless --with-replies
 openguild quest comment react <slug> <id> <emoji> --author <name>
 openguild quest comment discussion <slug> <id>   # toggle
 openguild quest comment resolved <slug> <id>     # toggle
 openguild quest comment pinned <slug> <id>       # toggle
+openguild quest comment fold <slug> <id> [--replies] [--off]   # folded by default in the app (body, or replies)
 
 openguild quest memo set <slug> --file <PATH>
 ```
@@ -52,9 +53,10 @@ openguild campaign comment list <campaign-slug> [same filters as quest comment l
 openguild campaign comment show <campaign-slug> [--id <id> [--depth N] [--with-parents] | --all]
 openguild campaign comment add <campaign-slug> --author <name> --file <PATH> [--parent-id <id>]
 openguild campaign comment edit <campaign-slug> <id> --file <PATH>
-openguild campaign comment remove <campaign-slug> <id>
+openguild campaign comment remove <campaign-slug> <id> [--with-replies]
 openguild campaign comment react <campaign-slug> <id> <emoji> --author <name>
 openguild campaign comment pinned <campaign-slug> <id>   # toggle
+openguild campaign comment fold <campaign-slug> <id> [--replies] [--off]
 
 openguild campaign memo set <campaign-slug> --file <PATH>
 ```

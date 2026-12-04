@@ -92,8 +92,11 @@ const TABLE: &[(&str, &str, Kind)] = &[
     ("campaign_comments", "update_entry", Composes),
     ("campaign_comments", "update_entry_with", Docs),
     ("campaign_comments", "delete_entry", Docs),
+    // DEV-497: 답글까지 — `delete_entry` 를 하나씩 부른다.
+    ("campaign_comments", "delete_thread", Composes),
     ("campaign_comments", "toggle_reaction", Docs),
     ("campaign_comments", "toggle_pinned", Docs),
+    ("campaign_comments", "set_fold", Docs),
     ("campaign_comments", "get_memo", Read),
     ("campaign_comments", "set_memo", Docs),
     ("campaigns", "fetch_detail", Read),
@@ -126,7 +129,10 @@ const TABLE: &[(&str, &str, Kind)] = &[
     ("comments", "toggle_comment_discussion", Docs),
     ("comments", "toggle_comment_resolved", Docs),
     ("comments", "toggle_comment_pinned", Docs),
+    ("comments", "set_comment_fold", Docs),
     ("comments", "delete_comment_entry", Docs),
+    // DEV-497: 답글까지 — `delete_comment_entry` 를 하나씩 부른다.
+    ("comments", "delete_comment_thread", Composes),
     ("comments", "get_memo", Read),
     ("comments", "set_memo", Docs),
     ("doc_history", "record", Helper),

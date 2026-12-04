@@ -40,6 +40,7 @@ pub mod store;
 mod test_env;
 pub mod time;
 pub mod user_dirs;
+pub mod watch;
 
 pub use error::{AppError, AppResult, DocAction, SaveCause, SaveFailure};
 pub use store::Store;

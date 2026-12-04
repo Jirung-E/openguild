@@ -153,11 +153,23 @@ pub async fn update_comment(
     Ok(Json(entry))
 }
 
+/// DEV-497: `?replies=true` — 그 밑의 답글까지 모두 지운다.
+#[derive(Debug, Default, Deserialize)]
+pub struct DeleteCommentQuery {
+    #[serde(default)]
+    pub replies: bool,
+}
+
 pub async fn delete_comment(
     State(store): State<Store>,
     Path((slug, id)): Path<(String, u64)>,
+    Query(q): Query<DeleteCommentQuery>,
 ) -> AppResult<axum::http::StatusCode> {
-    ops::delete_comment_entry(&store, &slug, id).await?;
+    if q.replies {
+        ops::delete_comment_thread(&store, &slug, id).await?;
+    } else {
+        ops::delete_comment_entry(&store, &slug, id).await?;
+    }
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
@@ -250,8 +262,13 @@ pub async fn camp_update_comment(
 pub async fn camp_delete_comment(
     State(store): State<Store>,
     Path((slug, id)): Path<(String, u64)>,
+    Query(q): Query<DeleteCommentQuery>,
 ) -> AppResult<axum::http::StatusCode> {
-    cops::delete_entry(&store, &slug, id).await?;
+    if q.replies {
+        cops::delete_thread(&store, &slug, id).await?;
+    } else {
+        cops::delete_entry(&store, &slug, id).await?;
+    }
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
@@ -265,6 +282,33 @@ pub async fn camp_toggle_reaction(
 }
 
 // DEV-234: 캠페인 댓글도 pin 지원 (discussion 과 달리 quest 전용 아님).
+/// DEV-498: 기본 접힘 — 준 칸만 바꾼다.
+#[derive(Debug, Default, Deserialize)]
+pub struct FoldRequest {
+    #[serde(default)]
+    pub folded: Option<bool>,
+    #[serde(default)]
+    pub replies_folded: Option<bool>,
+}
+
+pub async fn set_fold(
+    State(store): State<Store>,
+    Path((slug, id)): Path<(String, u64)>,
+    Json(body): Json<FoldRequest>,
+) -> AppResult<Json<CommentEntry>> {
+    let entry = ops::set_comment_fold(&store, &slug, id, body.folded, body.replies_folded).await?;
+    Ok(Json(entry))
+}
+
+pub async fn camp_set_fold(
+    State(store): State<Store>,
+    Path((slug, id)): Path<(String, u64)>,
+    Json(body): Json<FoldRequest>,
+) -> AppResult<Json<CommentEntry>> {
+    let entry = cops::set_fold(&store, &slug, id, body.folded, body.replies_folded).await?;
+    Ok(Json(entry))
+}
+
 pub async fn camp_toggle_pinned(
     State(store): State<Store>,
     Path((slug, id)): Path<(String, u64)>,

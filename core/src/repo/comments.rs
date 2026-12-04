@@ -59,6 +59,13 @@ pub struct CommentEntry {
     /// per-entry 귀속이 불가해 반영 안 됨 — API 를 통한 수정만 기록.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edited_at: Option<String>,
+    /// DEV-498: 본문을 **처음부터 접어서** 보인다(모두에게 같은 기본값). 마커의 `folded="true"`.
+    /// 플러그인 · CLI 가 정한다 — 사람이 화면에서 펼치거나 접으면 그 사람 화면에서는 그쪽이 이긴다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
+    /// DEV-498: 밑의 답글을 처음부터 접어서 보인다. 마커의 `replies_folded="true"`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replies_folded: bool,
 }
 
 /// DEV-094: 마커 패턴 — `<!-- og-comment id="..." ts="..." author="..." -->`.
@@ -146,7 +153,8 @@ fn unescape_body(body: &str) -> String {
 fn extract_attr(attrs: &str, key: &str) -> Option<String> {
     // key="value" — value 안 `"` 는 escape 되지 않음 (간단 형식). 사용자가
     // author 에 `"` 를 넣으면 깨지므로 직렬화 시 escape (sanitize_attr).
-    let pat = format!(r#"{key}\s*=\s*"([^"]*)""#);
+    // DEV-498: 이름 앞은 처음이거나 공백 — `folded` 가 `replies_folded` 에 걸리지 않게.
+    let pat = format!(r#"(?:^|\s){key}\s*=\s*"([^"]*)""#);
     let re = regex::Regex::new(&pat).ok()?;
     re.captures(attrs)
         .and_then(|c| c.get(1))
@@ -221,6 +229,8 @@ pub fn parse_entries(text: &str) -> Vec<CommentEntry> {
             resolved: false,
             pinned: false,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }];
     }
 
@@ -261,6 +271,9 @@ pub fn parse_entries(text: &str) -> Vec<CommentEntry> {
         let pinned = extract_attr(attrs, "pinned").as_deref() == Some("true");
         // DEV-182: `edited_at="..."` — 없으면 None(수정된 적 없음).
         let edited_at = extract_attr(attrs, "edited_at");
+        // DEV-498: 기본 접힘 — `"true"` 일 때만.
+        let folded = extract_attr(attrs, "folded").as_deref() == Some("true");
+        let replies_folded = extract_attr(attrs, "replies_folded").as_deref() == Some("true");
         out.push(CommentEntry {
             id,
             ts,
@@ -272,6 +285,8 @@ pub fn parse_entries(text: &str) -> Vec<CommentEntry> {
             resolved,
             pinned,
             edited_at,
+            folded,
+            replies_folded,
         });
     }
     out
@@ -313,8 +328,15 @@ pub fn serialize_entries(entries: &[CommentEntry]) -> String {
             Some(ts) => format!(" edited_at=\"{}\"", sanitize_attr(ts)),
             None => String::new(),
         };
+        // DEV-498: 기본 접힘 — true 일 때만 출력(구 파일 byte 호환).
+        let folded_attr = if e.folded { " folded=\"true\"" } else { "" };
+        let replies_folded_attr = if e.replies_folded {
+            " replies_folded=\"true\""
+        } else {
+            ""
+        };
         out.push_str(&format!(
-            "<!-- og-comment id=\"{}\" ts=\"{}\" author=\"{}\"{}{}{}{}{}{} -->\n",
+            "<!-- og-comment id=\"{}\" ts=\"{}\" author=\"{}\"{}{}{}{}{}{}{}{} -->\n",
             e.id,
             sanitize_attr(&e.ts),
             sanitize_attr(&e.author),
@@ -324,6 +346,8 @@ pub fn serialize_entries(entries: &[CommentEntry]) -> String {
             resolved_attr,
             pinned_attr,
             edited_attr,
+            folded_attr,
+            replies_folded_attr,
         ));
         // BUG-283: 여기서 감싸지 않으면 본문이 자기 울타리를 넘는다.
         out.push_str(&escape_body(e.body.trim()));
@@ -502,6 +526,8 @@ mod tests {
                 resolved: false,
                 pinned: false,
                 edited_at: None,
+                folded: false,
+                replies_folded: false,
             },
             CommentEntry {
                 id: 2,
@@ -514,6 +540,8 @@ mod tests {
                 resolved: false,
                 pinned: false,
                 edited_at: None,
+                folded: false,
+                replies_folded: false,
             },
             // 답글: id=3 이 id=1 에 대한 reply.
             CommentEntry {
@@ -527,6 +555,8 @@ mod tests {
                 resolved: false,
                 pinned: false,
                 edited_at: None,
+                folded: false,
+                replies_folded: false,
             },
         ];
         let s = serialize_entries(&entries);
@@ -550,6 +580,8 @@ mod tests {
             resolved: false,
             pinned: false,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }];
         let s = serialize_entries(&entries);
         assert!(s.contains("reactions=\"👍,✅\""));
@@ -567,6 +599,8 @@ mod tests {
             resolved: false,
             pinned: false,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }];
         assert!(!serialize_entries(&none).contains("reactions"));
     }
@@ -585,6 +619,8 @@ mod tests {
             resolved: true,
             pinned: false,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }];
         let s = serialize_entries(&entries);
         assert!(s.contains("discussion=\"true\""));
@@ -603,10 +639,32 @@ mod tests {
             resolved: false,
             pinned: false,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }];
         let ps = serialize_entries(&plain);
         assert!(!ps.contains("discussion"));
         assert!(!ps.contains("resolved"));
+    }
+
+    /// DEV-498: 기본 접힘 두 가지 roundtrip, 꺼져 있으면 attr 이 없다.
+    #[test]
+    fn folded_roundtrip() {
+        let mut e =
+            parse_entries("<!-- og-comment id=\"1\" ts=\"x\" author=\"a\" -->\nbody\n").remove(0);
+        assert!(!e.folded && !e.replies_folded);
+        assert!(!serialize_entries(std::slice::from_ref(&e)).contains("folded"));
+        e.folded = true;
+        e.replies_folded = true;
+        let s = serialize_entries(std::slice::from_ref(&e));
+        assert!(s.contains(" folded=\"true\""), "{s}");
+        assert!(s.contains(" replies_folded=\"true\""), "{s}");
+        assert_eq!(parse_entries(&s), vec![e]);
+        // 답글 접힘만 — 이름이 겹쳐도 본문 접힘으로 읽지 않는다.
+        let only = parse_entries(
+            "<!-- og-comment id=\"1\" ts=\"x\" author=\"a\" replies_folded=\"true\" -->\nb\n",
+        );
+        assert!(!only[0].folded && only[0].replies_folded);
     }
 
     /// DEV-234: pinned attr roundtrip + 기본 false 는 attr 생략 (구 파일 byte 호환).
@@ -623,6 +681,8 @@ mod tests {
             resolved: false,
             pinned: true,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }];
         let s = serialize_entries(&entries);
         assert!(s.contains("pinned=\"true\""));
@@ -639,6 +699,8 @@ mod tests {
             resolved: false,
             pinned: false,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }];
         assert!(!serialize_entries(&plain).contains("pinned"));
     }
@@ -663,6 +725,8 @@ mod tests {
             resolved: false,
             pinned: false,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }];
         let s = serialize_entries(&entries);
         // " → ' 로 치환되어 attribute 안전.
@@ -717,6 +781,8 @@ mod tests {
             resolved: false,
             pinned: false,
             edited_at: None,
+            folded: false,
+            replies_folded: false,
         }]
     }
 

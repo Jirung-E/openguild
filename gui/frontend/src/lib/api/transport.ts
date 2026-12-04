@@ -627,7 +627,11 @@ function routeToInvoke(req: ApiCall): { cmd: string; args: Record<string, unknow
 					};
 				}
 				if (method === 'DELETE') {
-					return { cmd: 'delete_comment', args: { slug, id } };
+					// DEV-497: ?replies=true — 답글까지.
+					return {
+						cmd: 'delete_comment',
+						args: { slug, id, replies: query.get('replies') === 'true' }
+					};
 				}
 			}
 		}
@@ -906,7 +910,11 @@ function routeToInvoke(req: ApiCall): { cmd: string; args: Record<string, unknow
 						args: { slug, id, body: b.body ?? '', baseBody: b.base_body ?? null }
 					};
 				}
-				if (method === 'DELETE') return { cmd: 'delete_campaign_comment', args: { slug, id } };
+				if (method === 'DELETE')
+					return {
+						cmd: 'delete_campaign_comment',
+						args: { slug, id, replies: query.get('replies') === 'true' }
+					};
 			}
 		}
 		if (sub === 'memo') {
@@ -1077,6 +1085,11 @@ function getRemoteServerUrlSafe(): string | null {
 	} catch {
 		return null;
 	}
+}
+
+/** DEV-495: HTTP 로 부를 때의 서버 주소 — 원격 모드면 그 서버, 아니면 같은 출처(`VITE_API_URL`). */
+export function httpBase(): string {
+	return getRemoteServerUrlSafe() ?? DEFAULT_HTTP_BASE;
 }
 
 /** 모듈 로드 시점이 아니라 매 호출 시점에 모드를 재평가하는 위임 객체. */

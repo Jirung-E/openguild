@@ -55,6 +55,7 @@
 	} from '$lib/api/comments';
 	// DEV-118: native confirm() 대신 인앱 모달.
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import { onGuildChange } from '$lib/stores/guildChanges';
 	// DEV-435: 같은 본문 동시 편집 — 같은 줄 충돌이면 고르는 화면.
 	import EditConflictDialog from './EditConflictDialog.svelte';
 	import { EditConflictError, type EditConflict } from '$lib/api/editConflict';
@@ -311,11 +312,42 @@
 	// "밑의 답글을 접은 댓글" 의 번호다 — root 든 level-1 이든. 댓글 번호는 겹치지 않으니 한 집합이면 되고, 이름과
 	// 저장 키는 예전 값을 그대로 읽으려고 둔다.
 	let collapsedRoots = $state(new Set<number>());
+	// DEV-498: 댓글 파일의 기본 접힘(`folded` · `replies_folded`, 플러그인 · CLI 가 정함)은 시작값이다.
+	// 사람이 직접 누른 것이 이긴다 — 접은 것은 collapsed*, 기본 접힘을 **펼친** 것은 opened* 에 남긴다.
+	let openedRoots = $state(new Set<number>());
+	let openedBodies = $state(new Set<number>());
+	const entryById = $derived(new Map(entries.map((e) => [e.id, e])));
+	/** 이 댓글의 답글이 접혀 있나 — 내가 접었거나, 기본 접힘인데 내가 펼치지 않았다. */
+	function repliesFolded(id: number): boolean {
+		if (collapsedRoots.has(id)) return true;
+		return !!entryById.get(id)?.replies_folded && !openedRoots.has(id);
+	}
+	/** 이 댓글 본문이 접혀 있나 — 위와 같은 규칙. */
+	function bodyFolded(id: number): boolean {
+		if (collapsedBodies.has(id)) return true;
+		return !!entryById.get(id)?.folded && !openedBodies.has(id);
+	}
+	function without(s: Set<number>, ids: number[]): Set<number> {
+		const next = new Set(s);
+		ids.forEach((id) => next.delete(id));
+		return next;
+	}
+	function withIds(s: Set<number>, ids: number[]): Set<number> {
+		return new Set([...s, ...ids]);
+	}
+	/** 답글을 펼친다 — 기본 접힘이면 '내가 펼쳤다' 를 남긴다. */
+	function openReplies(ids: number[]) {
+		collapsedRoots = without(collapsedRoots, ids);
+		const byDefault = ids.filter((id) => entryById.get(id)?.replies_folded);
+		if (byDefault.length > 0) openedRoots = withIds(openedRoots, byDefault);
+	}
 	function toggleThreadCollapsed(rootId: number) {
-		const next = new Set(collapsedRoots);
-		if (next.has(rootId)) next.delete(rootId);
-		else next.add(rootId);
-		collapsedRoots = next;
+		if (repliesFolded(rootId)) {
+			openReplies([rootId]);
+		} else {
+			collapsedRoots = withIds(collapsedRoots, [rootId]);
+			openedRoots = without(openedRoots, [rootId]);
+		}
 	}
 
 	// DEV-235: 접기 상태 localStorage 키 — 길드(guildKeyPrefix) + scope + slug
@@ -352,6 +384,8 @@
 		persistReady = false;
 		collapsedRoots = readIdSet(collapseStorageKey('collapsedRoots'));
 		collapsedBodies = readIdSet(collapseStorageKey('collapsedBodies'));
+		openedRoots = readIdSet(collapseStorageKey('openedRoots'));
+		openedBodies = readIdSet(collapseStorageKey('openedBodies'));
 		persistReady = true;
 	}
 	onMount(async () => {
@@ -375,6 +409,16 @@
 		const s = collapsedBodies;
 		if (!persistReady) return;
 		writeIdSet(collapseStorageKey('collapsedBodies'), s);
+	});
+	$effect(() => {
+		const s = openedRoots;
+		if (!persistReady) return;
+		writeIdSet(collapseStorageKey('openedRoots'), s);
+	});
+	$effect(() => {
+		const s = openedBodies;
+		if (!persistReady) return;
+		writeIdSet(collapseStorageKey('openedBodies'), s);
 	});
 
 	// DEV-108: 이모지 반응 — 고정 4종.
@@ -569,25 +613,31 @@
 	// 와 별개 — 본문만 가리고 head (작성자/번호/액션) 는 유지.
 	let collapsedBodies = $state(new Set<number>());
 	function toggleBodyCollapsed(id: number) {
-		const next = new Set(collapsedBodies);
-		if (next.has(id)) next.delete(id);
-		else next.add(id);
-		collapsedBodies = next;
+		if (bodyFolded(id)) {
+			collapsedBodies = without(collapsedBodies, [id]);
+			if (entryById.get(id)?.folded) openedBodies = withIds(openedBodies, [id]);
+		} else {
+			collapsedBodies = withIds(collapsedBodies, [id]);
+			openedBodies = without(openedBodies, [id]);
+		}
 	}
 
 	// DEV-190: 모든 댓글의 답글(collapsedRoots) + 본문(collapsedBodies)을 일괄
 	// 접기/펼치기. 댓글 섹션 자체 접기(collapsed)와 별개. 모든 entry 본문이
 	// 접혀있으면 '전체 펼치기', 아니면 '전체 접기'.
-	let allCollapsed = $derived(
-		entries.length > 0 && entries.every((e) => collapsedBodies.has(e.id))
-	);
+	let allCollapsed = $derived(entries.length > 0 && entries.every((e) => bodyFolded(e.id)));
 	function toggleCollapseAll() {
 		if (allCollapsed) {
 			collapsedRoots = new Set();
 			collapsedBodies = new Set();
+			// DEV-498: 기본 접힘인 것도 펼친다 — '전체 펼치기' 를 눌렀으니.
+			openedRoots = new Set(entries.filter((e) => e.replies_folded).map((e) => e.id));
+			openedBodies = new Set(entries.filter((e) => e.folded).map((e) => e.id));
 		} else {
 			collapsedRoots = new Set([...groups.roots.map((r) => r.id), ...groups.level2ByParent.keys()]);
 			collapsedBodies = new Set(entries.map((e) => e.id));
+			openedRoots = new Set();
+			openedBodies = new Set();
 		}
 	}
 	// 접었을 때 보여줄 1줄 미리보기 — markdown 마커 대충 제거.
@@ -678,6 +728,33 @@
 	$effect(() => {
 		void slug;
 		load();
+	});
+
+	// DEV-495: 다른 곳(다른 창 · CLI · 에이전트)에서 이 문서의 댓글이 바뀌면 조용히 다시 읽는다 — 새로고침 없이.
+	// '불러오는 중' 을 띄우지 않고 목록만 바꾼다: 쓰던 글 · 열린 편집/답글 칸 · 접기는 그대로다(번호로 붙어 있다).
+	// 알림이 몰려 오면(한 번에 여러 줄을 쓴 경우) 마지막 것 뒤에 한 번만 읽는다.
+	async function refreshQuietly() {
+		try {
+			const res = await commentsApi.listComments(slug);
+			entries = res.entries ?? [];
+		} catch {
+			/* 다음 알림이나 다시 열 때 맞춰진다. */
+		}
+	}
+	let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+	onMount(() =>
+		onGuildChange((c) => {
+			const mine = c.what === 'comments' && c.kind === scope && c.id === slug;
+			if (!mine && c.what !== 'resync') return;
+			if (refreshTimer) clearTimeout(refreshTimer);
+			refreshTimer = setTimeout(() => {
+				refreshTimer = null;
+				void refreshQuietly();
+			}, 150);
+		})
+	);
+	onDestroy(() => {
+		if (refreshTimer) clearTimeout(refreshTimer);
 	});
 
 	// DEV-296: 작업기록에서 댓글 활동을 클릭하면 `?comment=N` 으로 들어온다 —
@@ -875,12 +952,12 @@
 	}
 	/** 이 댓글(root 또는 level-1)의 답글이 실제로 접혀 보이는지. */
 	function threadShut(id: number): boolean {
-		if (!collapsedRoots.has(id)) return false;
+		if (!repliesFolded(id)) return false;
 		return !childrenOf(id).some((c) => findHits.has(c.id));
 	}
 	/** 이 댓글 본문이 실제로 접혀 보이는지. */
 	function bodyShut(id: number): boolean {
-		return collapsedBodies.has(id) && !findHits.has(id);
+		return bodyFolded(id) && !findHits.has(id);
 	}
 
 	// DEV-234: 고정된 root 댓글을 맨 위로 — 고정끼리/일반끼리는 원래 순서
@@ -1069,16 +1146,38 @@
 	}
 	// DEV-118: 인앱 confirm 모달용 state.
 	let confirmDeleteId = $state<number | null>(null);
+	// DEV-497: 답글까지 지울지 — 창을 열 때마다 꺼진 상태로 시작한다.
+	let deleteWithReplies = $state(false);
+	/** 그 밑의 답글 전부(몇 단이든). */
+	function descendantIds(id: number): number[] {
+		const out: number[] = [];
+		const walk = (p: number) => {
+			for (const e of entries) {
+				if (e.parent_id === p) {
+					out.push(e.id);
+					walk(e.id);
+				}
+			}
+		};
+		walk(id);
+		return out;
+	}
+	const deleteReplyCount = $derived(
+		confirmDeleteId === null ? 0 : descendantIds(confirmDeleteId).length
+	);
 	function askRemove(id: number) {
+		deleteWithReplies = false;
 		confirmDeleteId = id;
 	}
 	async function remove() {
 		const id = confirmDeleteId;
 		if (id === null) return;
+		const withReplies = deleteWithReplies && deleteReplyCount > 0;
+		const gone = new Set([id, ...(withReplies ? descendantIds(id) : [])]);
 		confirmDeleteId = null;
 		try {
-			await commentsApi.deleteComment(slug, id);
-			entries = entries.filter((e) => e.id !== id);
+			await commentsApi.deleteComment(slug, id, withReplies);
+			entries = entries.filter((e) => !gone.has(e.id));
 		} catch (e) {
 			showToast(e instanceof Error ? e.message : 'delete failed', 'error');
 		}
@@ -1098,13 +1197,9 @@
 		// DEV-493: 접힌 답글(level-1) 그룹 안에 다는 답글도 — 달고 나서 안 보이면 안 단 것 같다.
 		const l1 = groups.level1AncestorOf.get(parentId);
 		const open = [rootId !== parentId ? rootId : null, l1].filter(
-			(id): id is number => id != null && collapsedRoots.has(id)
+			(id): id is number => id != null && repliesFolded(id)
 		);
-		if (open.length > 0) {
-			const next = new Set(collapsedRoots);
-			open.forEach((id) => next.delete(id));
-			collapsedRoots = next;
-		}
+		if (open.length > 0) openReplies(open);
 		await tick();
 		// 새로 mount 된 .reply-form 의 textarea — 한 번에 한 폼만 떠 있음.
 		const form = document.querySelector<HTMLElement>('.reply-form');
@@ -1768,12 +1863,24 @@
 <ConfirmDialog
 	open={confirmDeleteId !== null}
 	title={t('comment.deleteTitle', $locale)}
-	message={t('comment.deleteMsg', $locale)}
+	message={deleteReplyCount > 0
+		? t('comment.deleteMsgReplies', $locale)
+		: t('comment.deleteMsgNoReplies', $locale)}
 	confirmLabel={t('detail.delete', $locale)}
 	danger
+	testid="confirm-delete-comment"
 	onconfirm={remove}
 	oncancel={() => (confirmDeleteId = null)}
-/>
+>
+	{#if deleteReplyCount > 0}
+		<!-- DEV-497: 답글이 있을 때만 — 기본은 꺼짐(이 댓글만 지우고 답글은 남는다). -->
+		<label class="del-replies">
+			<input type="checkbox" bind:checked={deleteWithReplies} data-testid="delete-with-replies" />
+			<span>{t('comment.deleteWithReplies', $locale).replace('{n}', String(deleteReplyCount))}</span
+			>
+		</label>
+	{/if}
+</ConfirmDialog>
 
 <!-- DEV-171/172: cross-link 자동완성 팝업 — caret 위치에 떠서 실재 ID 후보 표시
      (MarkdownEditor 와 공유하는 WikiAutocompletePopup). -->
@@ -1794,6 +1901,16 @@
 {/if}
 
 <style>
+	/* DEV-497: 삭제 확인 창의 '답글까지 모두 삭제'. */
+	.del-replies {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-4);
+		margin-top: var(--sp-6);
+		font-size: var(--fs-sm);
+		color: var(--text);
+		cursor: pointer;
+	}
 	.comments-sec {
 		margin-bottom: var(--sp-24);
 	}

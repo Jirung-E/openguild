@@ -3979,6 +3979,55 @@ scripts = ["main.rhai"]
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// DEV-498: 전 훅이 댓글을 **처음부터 접어 둔다** — 봇의 긴 로그 같은 것. 퀘스트 · 캠페인 댓글 모두.
+#[tokio::test]
+async fn a_pre_handler_can_fold_a_comment_from_the_start() {
+    let (g, home, store) = guild_with(
+        "gate-fold",
+        r#"
+name    = "fold"
+scope   = ["cli"]
+scripts = ["main.rhai"]
+
+[[handlers]]
+    pre  = ["comment.added"]
+    call = "fold"
+"#,
+        r#"
+        fn fold(e) {
+            if e.comment.author == "bot" { return #{ folded: true, replies_folded: true }; }
+        }
+        "#,
+    )
+    .await;
+    let q = crate::ops::quests::create_quest(&store, quest_req("접기"))
+        .await
+        .unwrap();
+    let add = |author: &str| {
+        crate::ops::comments::add_comment_entry(
+            &store,
+            &q.quest_id,
+            author.into(),
+            "로그".into(),
+            None,
+            false,
+        )
+    };
+    let bot = add("bot").await.unwrap();
+    assert!(bot.folded && bot.replies_folded);
+    let kim = add("kim").await.unwrap();
+    assert!(
+        !kim.folded && !kim.replies_folded,
+        "안 접어야 하는 것을 접었다"
+    );
+    // 파일에 남았다 — 다시 읽어도 접혀 있다.
+    let listed = crate::ops::comments::list_comment_entries(&store, &q.quest_id).unwrap();
+    assert!(listed.iter().find(|e| e.id == bot.id).unwrap().folded);
+
+    let _ = std::fs::remove_dir_all(&g);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// **기다리기** — `wait` 를 적은 줄은 명령이 끝나기 전에 끝난다. 안 적으면 안 기다린다.
 #[tokio::test]
 async fn a_post_line_can_make_the_command_wait_for_it() {

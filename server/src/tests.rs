@@ -3667,6 +3667,117 @@ async fn test_quest_comment_pinned_toggle() {
     assert!(!off["pinned"].as_bool().unwrap_or(false));
 }
 
+/// DEV-495: `/api/changes` 를 열어 두면 댓글이 달린 것을 밀어 준다 — 다시 읽을 문서가 온다.
+#[tokio::test]
+async fn test_changes_stream_tells_about_a_new_comment() {
+    let app = seed_quest(setup().await).await;
+    let res = app
+        .clone()
+        .oneshot(Request::get("/api/changes").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(
+        res.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    let mut body = res.into_body();
+    // 감시는 연결과 함께 시작한다 — 그 뒤에 쓴 것만 알린다.
+    let _ = post(
+        app,
+        "/api/quests/by/DEV-001/comments",
+        json!({ "author": "a", "body": "다른 곳에서 단 댓글" }),
+    )
+    .await;
+    let got = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        let mut seen = String::new();
+        while let Some(Ok(f)) = body.frame().await {
+            if let Some(d) = f.data_ref() {
+                seen.push_str(&String::from_utf8_lossy(d));
+                if seen.contains("DEV-001") {
+                    return seen;
+                }
+            }
+        }
+        seen
+    })
+    .await
+    .expect("10초 안에 알림이 안 왔다");
+    assert!(got.contains("event: change"), "{got}");
+    assert!(
+        got.contains(r#""kind":"quest""#) && got.contains(r#""what":"comments""#),
+        "{got}"
+    );
+}
+
+/// DEV-497: `?replies=true` 면 답글까지 지운다. 없으면 답글은 남는다.
+#[tokio::test]
+async fn test_quest_comment_delete_with_replies() {
+    let app = seed_quest(setup().await).await;
+    let add = |parent: Option<u64>| {
+        post(
+            app.clone(),
+            "/api/quests/by/DEV-001/comments",
+            json!({ "author": "a", "body": "x", "parent_id": parent }),
+        )
+    };
+    let root = add(None).await.1["id"].as_u64().unwrap();
+    let reply = add(Some(root)).await.1["id"].as_u64().unwrap();
+    let _deep = add(Some(reply)).await;
+    let other = add(None).await.1["id"].as_u64().unwrap();
+    let other_reply = add(Some(other)).await.1["id"].as_u64().unwrap();
+
+    let status = delete(
+        app.clone(),
+        &format!("/api/quests/by/DEV-001/comments/{root}?replies=true"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let status = delete(
+        app.clone(),
+        &format!("/api/quests/by/DEV-001/comments/{other}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = get(app, "/api/quests/by/DEV-001/comments").await;
+    let left: Vec<u64> = list["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(
+        left,
+        vec![other_reply],
+        "답글 없이 지운 댓글의 답글만 남아야 한다"
+    );
+}
+
+/// DEV-498: 기본 접힘 — 준 칸만 바뀐다.
+#[tokio::test]
+async fn test_quest_comment_fold() {
+    let app = seed_quest(setup().await).await;
+    let (_, entry) = post(
+        app.clone(),
+        "/api/quests/by/DEV-001/comments",
+        json!({ "author": "bot", "body": "긴 로그" }),
+    )
+    .await;
+    let id = entry["id"].as_u64().unwrap();
+    let url = format!("/api/quests/by/DEV-001/comments/{id}/fold");
+    let (status, a) = post(app.clone(), &url, json!({ "folded": true })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(a["folded"], true);
+    assert!(a["replies_folded"].is_null());
+    let (_, b) = post(app.clone(), &url, json!({ "replies_folded": true })).await;
+    assert_eq!(b["folded"], true);
+    assert_eq!(b["replies_folded"], true);
+    let (_, list) = get(app, "/api/quests/by/DEV-001/comments").await;
+    assert_eq!(list["entries"][0]["folded"], true);
+}
+
 #[tokio::test]
 async fn test_quest_memo_get_set() {
     let app = seed_quest(setup().await).await;

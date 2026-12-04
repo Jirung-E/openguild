@@ -207,6 +207,8 @@ pub async fn add_comment_entry(
     if let Some(t) = pre.text("body") {
         body = t;
     }
+    // DEV-498: 전 훅이 `#{ folded: true }` · `#{ replies_folded: true }` 로 처음부터 접어 둘 수 있다.
+    let (pre_folded, pre_replies_folded) = (pre.flag("folded"), pre.flag("replies_folded"));
     let _g = store.lock_docs(&[DocKey::quest(slug)]).await?;
     super::require_quest(store, slug).await?;
     let _ = journal::append(
@@ -223,8 +225,18 @@ pub async fn add_comment_entry(
     )
     .await
     .map_err(AppError::Internal)?;
-    let entry = svc::add_entry(store, slug, author, body, parent_id, discussion)
+    let mut entry = svc::add_entry(store, slug, author, body, parent_id, discussion)
         .map_err(|e| e.on_save(slug))?;
+    if pre_folded.is_some() || pre_replies_folded.is_some() {
+        let mut entries = svc::list_entries(store, slug)?;
+        if let Some(e) = entries.iter_mut().find(|e| e.id == entry.id) {
+            e.folded = pre_folded.unwrap_or(e.folded);
+            e.replies_folded = pre_replies_folded.unwrap_or(e.replies_folded);
+            entry = e.clone();
+        }
+        crate::repo::comments::write_entries(&store.paths, slug, &entries)
+            .map_err(|e| AppError::save_failed(slug, e))?;
+    }
     let _ = crate::file_mtime::touch(store, &store.paths.comments_path(slug)).await;
     // DEV-102: file 진리원 갱신 후 DB 캐시 UPSERT.
     upsert_comment_entry_db(store, slug, &entry).await?;
@@ -563,6 +575,42 @@ pub async fn toggle_comment_pinned(store: &Store, slug: &str, id: u64) -> AppRes
     Ok(updated)
 }
 
+/// DEV-498: 기본 접힘(모두에게 같은 시작값)을 정한다. `None` 인 칸은 그대로 둔다.
+/// 플러그인이 `run` 으로 부르는 CLI(`comment fold`)가 쓰는 길 — 이벤트는 내지 않는다(보기 상태).
+pub async fn set_comment_fold(
+    store: &Store,
+    slug: &str,
+    id: u64,
+    folded: Option<bool>,
+    replies_folded: Option<bool>,
+) -> AppResult<CommentEntry> {
+    let _g = store.lock_docs(&[DocKey::quest(slug)]).await?;
+    let _ = journal::append(
+        &store.journal_pool,
+        "set_comment_fold",
+        &json!({ "slug": slug, "id": id, "folded": folded, "replies_folded": replies_folded }),
+        None::<&serde_json::Value>,
+    )
+    .await
+    .map_err(AppError::Internal)?;
+    let mut entries = svc::list_entries(store, slug)?;
+    let entry = entries
+        .iter_mut()
+        .find(|e| e.id == id)
+        .ok_or_else(|| AppError::NotFound(format!("comment {id} not found for {slug}")))?;
+    if let Some(v) = folded {
+        entry.folded = v;
+    }
+    if let Some(v) = replies_folded {
+        entry.replies_folded = v;
+    }
+    let updated = entry.clone();
+    crate::repo::comments::write_entries(&store.paths, slug, &entries)
+        .map_err(|e| AppError::save_failed(slug, e))?;
+    let _ = crate::file_mtime::touch(store, &store.paths.comments_path(slug)).await;
+    Ok(updated)
+}
+
 /// 댓글 entry 삭제.
 pub async fn delete_comment_entry(store: &Store, slug: &str, id: u64) -> AppResult<()> {
     let _g = store.lock_docs(&[DocKey::quest(slug)]).await?;
@@ -602,6 +650,23 @@ pub async fn delete_comment_entry(store: &Store, slug: &str, id: u64) -> AppResu
         json!({ "target": payload::target("quest", slug), "comment": comment })
     });
     Ok(())
+}
+
+/// DEV-497: 댓글과 그 밑의 답글을 **모두** 지운다 — 가장 깊은 답글부터.
+/// 하나씩 `delete_comment_entry` 를 부르므로 journal · 이벤트(`comment.deleted`)가
+/// 댓글마다 그대로 남는다. 지운 id 를 지운 순서대로 돌려준다.
+pub async fn delete_comment_thread(store: &Store, slug: &str, id: u64) -> AppResult<Vec<u64>> {
+    let entries = list_comment_entries(store, slug)?;
+    if !entries.iter().any(|e| e.id == id) {
+        return Err(AppError::NotFound(format!(
+            "comment {id} not found for quest {slug}"
+        )));
+    }
+    let order = svc::thread_delete_order(&entries, id);
+    for &each in &order {
+        delete_comment_entry(store, slug, each).await?;
+    }
+    Ok(order)
 }
 
 pub fn get_memo(store: &Store, slug: &str) -> AppResult<Option<String>> {
@@ -696,6 +761,63 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(body, "v2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DEV-498: 기본 접힘 — 준 칸만 바뀌고 파일에 남는다.
+    #[tokio::test]
+    async fn set_comment_fold_changes_only_the_given_flags() {
+        let (dir, store, slug) = fresh("fold").await;
+        let e = add_comment_entry(&store, &slug, "".into(), "x".into(), None, false)
+            .await
+            .unwrap();
+        let a = set_comment_fold(&store, &slug, e.id, Some(true), None)
+            .await
+            .unwrap();
+        assert!(a.folded && !a.replies_folded);
+        let b = set_comment_fold(&store, &slug, e.id, None, Some(true))
+            .await
+            .unwrap();
+        assert!(b.folded && b.replies_folded);
+        let c = set_comment_fold(&store, &slug, e.id, Some(false), None)
+            .await
+            .unwrap();
+        assert!(!c.folded && c.replies_folded);
+        let listed = list_comment_entries(&store, &slug).unwrap();
+        assert!(!listed[0].folded && listed[0].replies_folded);
+        assert!(
+            set_comment_fold(&store, &slug, 999, Some(true), None)
+                .await
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DEV-497: 스레드 삭제는 답글까지 지우고, 다른 스레드는 남긴다.
+    #[tokio::test]
+    async fn delete_comment_thread_removes_replies_too() {
+        let (dir, store, slug) = fresh("del-thread").await;
+        let root = add_comment_entry(&store, &slug, "".into(), "root".into(), None, false)
+            .await
+            .unwrap();
+        let r1 = add_comment_entry(&store, &slug, "".into(), "r1".into(), Some(root.id), false)
+            .await
+            .unwrap();
+        let r2 = add_comment_entry(&store, &slug, "".into(), "r2".into(), Some(r1.id), false)
+            .await
+            .unwrap();
+        let other = add_comment_entry(&store, &slug, "".into(), "other".into(), None, false)
+            .await
+            .unwrap();
+        let order = delete_comment_thread(&store, &slug, root.id).await.unwrap();
+        assert_eq!(order, vec![r2.id, r1.id, root.id]);
+        let left: Vec<u64> = list_comment_entries(&store, &slug)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(left, vec![other.id]);
+        assert!(delete_comment_thread(&store, &slug, 9999).await.is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

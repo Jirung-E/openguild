@@ -246,3 +246,145 @@ describe('DEV-493 답글 단위 접기', () => {
 		await vi.waitFor(() => expect(l2Count(container)).toBe(0));
 	});
 });
+
+describe('DEV-497 댓글 삭제 — 답글까지 모두 삭제', () => {
+	// root #1 > 답글 #2 > 답글의 답글 #3, 다른 root #4.
+	const tree: CommentEntry[] = [
+		entry(1),
+		entry(2, { parent_id: 1 }),
+		entry(3, { parent_id: 2 }),
+		entry(4)
+	];
+	beforeEach(() => {
+		localStorage.clear();
+		findQuery.set('');
+		vi.mocked(commentsApi.listComments).mockResolvedValue({ entries: tree });
+		vi.mocked(commentsApi.deleteComment).mockReset().mockResolvedValue(undefined);
+	});
+
+	const delBtn = (c: HTMLElement, i: number) =>
+		c.querySelectorAll<HTMLButtonElement>('.link-btn.danger')[i];
+	const box = () => document.querySelector<HTMLInputElement>('[data-testid="delete-with-replies"]');
+	const ok = () =>
+		document.querySelector<HTMLButtonElement>('[data-testid="confirm-delete-comment"]')!;
+
+	it('답글이 없는 댓글에는 체크박스가 없다', async () => {
+		const { container } = await renderSection();
+		delBtn(container, 3).click();
+		await vi.waitFor(() => expect(ok()).toBeTruthy());
+		expect(box()).toBeNull();
+	});
+
+	it('답글이 있으면 개수와 함께 나오고 기본은 꺼짐 — 그대로 지우면 이 댓글만', async () => {
+		const { container } = await renderSection();
+		delBtn(container, 0).click();
+		await vi.waitFor(() => expect(box()).toBeTruthy());
+		expect(box()!.checked).toBe(false);
+		expect(box()!.closest('label')!.textContent).toContain('2');
+		ok().click();
+		await vi.waitFor(() =>
+			expect(commentsApi.deleteComment).toHaveBeenCalledWith('DEV-001', 1, false)
+		);
+	});
+
+	it('체크하면 답글까지 지우고 화면에서도 함께 사라진다', async () => {
+		const { container } = await renderSection();
+		delBtn(container, 0).click();
+		await vi.waitFor(() => expect(box()).toBeTruthy());
+		box()!.click();
+		ok().click();
+		await vi.waitFor(() =>
+			expect(commentsApi.deleteComment).toHaveBeenCalledWith('DEV-001', 1, true)
+		);
+		await vi.waitFor(() => expect(container.querySelectorAll('.entry').length).toBe(1));
+	});
+});
+
+describe('DEV-498 기본 접힘(플러그인 · CLI 가 정한 것)', () => {
+	// #1 본문 기본 접힘, #2 답글 기본 접힘(밑에 #3), #4 그냥.
+	const tree: CommentEntry[] = [
+		entry(1, { folded: true }),
+		entry(2, { replies_folded: true }),
+		entry(3, { parent_id: 2 }),
+		entry(4)
+	];
+	beforeEach(() => {
+		localStorage.clear();
+		findQuery.set('');
+		vi.mocked(commentsApi.listComments).mockResolvedValue({ entries: tree });
+	});
+	const shutBodies = (c: HTMLElement) => c.querySelectorAll('.body-collapsed').length;
+
+	it('처음부터 본문 · 답글이 접혀 보인다', async () => {
+		const { container } = await renderSection();
+		expect(shutBodies(container)).toBe(1);
+		expect(container.querySelector('#comment-1 .body-collapsed')).toBeTruthy();
+		expect(replyCount(container)).toBe(0);
+	});
+
+	it('펼치면 펼친 채로 남는다 — 다시 그려도', async () => {
+		const first = await renderSection();
+		first.container.querySelector<HTMLButtonElement>('#comment-1 .body-collapsed')!.click();
+		// 답글이 있는 댓글은 #2 하나 — 접기 단추도 하나.
+		first.container.querySelector<HTMLButtonElement>('.tri-btn')!.click();
+		await vi.waitFor(() => expect(shutBodies(first.container)).toBe(0));
+		await vi.waitFor(() => expect(replyCount(first.container)).toBe(1));
+		first.unmount();
+
+		const again = await renderSection();
+		await vi.waitFor(() => expect(replyCount(again.container)).toBe(1));
+		expect(shutBodies(again.container)).toBe(0);
+	});
+
+	it("'전체 펼치기' 는 기본 접힘도 펼친다", async () => {
+		const { container } = await renderSection();
+		const all = container.querySelector<HTMLButtonElement>('.collapse-all-btn')!;
+		all.click(); // 전체 접기 — 답글 #3 은 스레드째 숨어 셋.
+		await vi.waitFor(() => expect(shutBodies(container)).toBe(3));
+		all.click(); // 전체 펼치기
+		await vi.waitFor(() => expect(shutBodies(container)).toBe(0));
+		expect(replyCount(container)).toBe(1);
+	});
+});
+
+describe('DEV-495 다른 곳에서 단 댓글이 새로고침 없이 보인다', () => {
+	beforeEach(() => {
+		localStorage.clear();
+		findQuery.set('');
+		vi.mocked(commentsApi.listComments)
+			.mockReset()
+			.mockResolvedValue({ entries: [entry(1)] });
+	});
+
+	it('이 문서의 댓글 변화면 다시 읽고, 다른 문서면 그대로', async () => {
+		const { __test_only } = await import('$lib/stores/guildChanges');
+		const { container } = await renderSection();
+		expect(container.querySelectorAll('.entry').length).toBe(1);
+		const calls = () => vi.mocked(commentsApi.listComments).mock.calls.length;
+		const before = calls();
+
+		__test_only.deliver({ what: 'comments', kind: 'quest', id: 'DEV-002' });
+		__test_only.deliver({ what: 'comments', kind: 'campaign', id: 'DEV-001' });
+		await new Promise((r) => setTimeout(r, 250));
+		expect(calls()).toBe(before);
+
+		vi.mocked(commentsApi.listComments).mockResolvedValue({ entries: [entry(1), entry(2)] });
+		// 몰려 와도 한 번만 읽는다.
+		__test_only.deliver({ what: 'comments', kind: 'quest', id: 'DEV-001' });
+		__test_only.deliver({ what: 'comments', kind: 'quest', id: 'DEV-001' });
+		await vi.waitFor(() => expect(container.querySelectorAll('.entry').length).toBe(2));
+		expect(calls()).toBe(before + 1);
+	});
+
+	it('쓰던 새 댓글은 다시 읽어도 남는다', async () => {
+		const { __test_only } = await import('$lib/stores/guildChanges');
+		const { container } = await renderSection();
+		const ta = container.querySelector<HTMLTextAreaElement>('textarea')!;
+		ta.value = '쓰는 중';
+		ta.dispatchEvent(new Event('input', { bubbles: true }));
+		vi.mocked(commentsApi.listComments).mockResolvedValue({ entries: [entry(1), entry(2)] });
+		__test_only.deliver({ what: 'comments', kind: 'quest', id: 'DEV-001' });
+		await vi.waitFor(() => expect(container.querySelectorAll('.entry').length).toBe(2));
+		expect(container.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('쓰는 중');
+	});
+});

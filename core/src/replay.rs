@@ -336,6 +336,18 @@ async fn apply_op(store: &Store, maps: &IdMaps, op: &journal::OpRow) -> AppResul
             let slug = arg_str(&args, "slug")?;
             ops::comments::toggle_comment_pinned(store, &slug, arg_u64(&args, "id")?).await?;
         }
+        // DEV-498: 기본 접힘 — 바꾼 값만 실려 있다(없는 칸은 그대로).
+        "set_comment_fold" => {
+            let slug = arg_str(&args, "slug")?;
+            ops::comments::set_comment_fold(
+                store,
+                &slug,
+                arg_u64(&args, "id")?,
+                args.get("folded").and_then(Value::as_bool),
+                args.get("replies_folded").and_then(Value::as_bool),
+            )
+            .await?;
+        }
         "delete_comment_entry" => {
             let slug = arg_str(&args, "slug")?;
             ops::comments::delete_comment_entry(store, &slug, arg_u64(&args, "id")?).await?;
@@ -354,6 +366,17 @@ async fn apply_op(store: &Store, maps: &IdMaps, op: &journal::OpRow) -> AppResul
         "toggle_campaign_comment_pinned" => {
             let slug = arg_str(&args, "slug")?;
             ops::campaign_comments::toggle_pinned(store, &slug, arg_u64(&args, "id")?).await?;
+        }
+        "set_campaign_comment_fold" => {
+            let slug = arg_str(&args, "slug")?;
+            ops::campaign_comments::set_fold(
+                store,
+                &slug,
+                arg_u64(&args, "id")?,
+                args.get("folded").and_then(Value::as_bool),
+                args.get("replies_folded").and_then(Value::as_bool),
+            )
+            .await?;
         }
         "delete_campaign_comment" => {
             let slug = arg_str(&args, "slug")?;

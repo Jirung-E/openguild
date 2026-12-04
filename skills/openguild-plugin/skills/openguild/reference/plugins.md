@@ -3,6 +3,10 @@
 > A plugin lets the guild call **your** program when something happens: a quest
 > is created, a comment is added. Definitions are shared through git; consent to
 > run them is not.
+>
+> This page ships inside the CLI: `openguild docs show plugins --full` prints it
+> (and `openguild docs show plugin-guide --full` prints the step-by-step guide),
+> so you never need the openguild source to write a plugin.
 
 ## Where things live
 
@@ -127,7 +131,7 @@ user text is never expanded.
 A `run` hook's working directory is the **guild root** (the folder with the `.guild`
 file), so an AI the hook calls can see the guild. It is **not** the plugin folder — a hook
 that writes next to itself changes the consent fingerprint and silently revokes its own
-consent (BUG-279). Write output to `$OPENGUILD_PLUGIN_DATA_DIR`
+consent. Write output to `$OPENGUILD_PLUGIN_DATA_DIR`
 (`~/.openguild/plugin-data/{guild}/{plugin}/`, created beforehand) **by absolute path** — a
 relative path lands in the guild and shows up in `git status`. Never edit files under `.guild`
 directly; change the guild through `openguild` commands. `OPENGUILD_PLUGIN_DIR` points at the
@@ -221,6 +225,11 @@ fn on_comment(e, subject) {
 
 A `pre` function speaks through its **return value**: a string is the reason to block, a map is
 the fields to change, `false` blocks without a reason. Returning nothing lets it through.
+On `comment.added` the map may also say `folded: true` (show the body folded) and
+`replies_folded: true` (show the replies under it folded) — the comment starts folded in the app,
+for everyone; a person who opens it keeps it open on their own screen. For a comment that already
+exists, `run` `openguild quest comment fold <slug> <id>` (`--replies`, `--off`; `campaign comment
+fold` for campaigns). Folding is a view hint: it fires no event and is not in `e.comment`.
 `#{ instead: "sentence" }` means **handled instead** — nothing is saved, but it is not a failure:
 the app shows the sentence as a notice and clears the input, the CLI prints it and exits 0, the
 server answers `202 {"instead": ...}` (a comment command such as `/session` uses this). Like a

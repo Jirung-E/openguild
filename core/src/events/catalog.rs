@@ -86,6 +86,11 @@ pub const CATALOG: &[Entry] = &[
         "toggle_comment_pinned",
         Status::Emitted(&[ev::COMMENT_PINNED, ev::COMMENT_UNPINNED]),
     ),
+    // DEV-498: 보기 상태 — 글이 바뀌지 않는다. 플러그인이 접으려고 부르는 일이라, 내면 제가 부른 것을 다시 받는다.
+    e(
+        "set_comment_fold",
+        Status::Excluded("기본 접힘은 보기 상태 — 댓글 내용은 그대로다."),
+    ),
     e(
         "toggle_comment_discussion",
         Status::Emitted(&[ev::COMMENT_DISCUSSION_ON, ev::COMMENT_DISCUSSION_OFF]),
@@ -208,6 +213,10 @@ pub const CATALOG: &[Entry] = &[
     e(
         "toggle_campaign_comment_pinned",
         Status::Emitted(&[ev::COMMENT_PINNED, ev::COMMENT_UNPINNED]),
+    ),
+    e(
+        "set_campaign_comment_fold",
+        Status::Excluded("기본 접힘은 보기 상태 — 댓글 내용은 그대로다."),
     ),
     e(
         "toggle_campaign_comment_reaction",

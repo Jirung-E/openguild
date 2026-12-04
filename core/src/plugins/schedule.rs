@@ -303,6 +303,8 @@ pub(super) async fn items(
                 resolved: c.resolved,
                 pinned: c.pinned,
                 edited_at: c.edited_at,
+                folded: false,
+                replies_folded: false,
             };
             // 이벤트에서는 `e.target` 이다 — 목록에서는 한 건마다 달라 그 안에 싣는다.
             let mut item = payload::comment(&entry);

@@ -302,6 +302,13 @@ fn cases() -> Vec<Case> {
             "/api/quests/by/DEV-001/comments/1/pinned",
             Some(json!({})),
         ),
+        // DEV-498: 기본 접힘.
+        case(
+            "comment fold",
+            "POST",
+            "/api/quests/by/DEV-001/comments/1/fold",
+            Some(json!({ "folded": true })),
+        ),
         case(
             "memo set",
             "PUT",
@@ -372,6 +379,12 @@ fn cases() -> Vec<Case> {
             "POST",
             "/api/campaigns/C-001/comments/1/pinned",
             Some(json!({})),
+        ),
+        case(
+            "campaign comment fold",
+            "POST",
+            "/api/campaigns/C-001/comments/1/fold",
+            Some(json!({ "replies_folded": true })),
         ),
         case(
             "campaign comment reaction",
