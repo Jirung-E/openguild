@@ -34,6 +34,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # DEV-435: 같은 본문 동시 편집 — 3방향 병합의 줄 비교(Myers diff).
 similar = "2"
 
+# DEV-495: 길드 폴더가 바뀌면 곧바로 안다 — macOS FSEvents · Linux inotify · Windows ReadDirectoryChangesW.
+notify = "8"
+
 # DEV-094: 댓글 entry 마커 (`<!-- og-comment id="..." ts="..." -->`) 파싱.
 regex = "1"
 

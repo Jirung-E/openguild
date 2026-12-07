@@ -747,10 +747,11 @@
 			const mine = c.what === 'comments' && c.kind === scope && c.id === slug;
 			if (!mine && c.what !== 'resync') return;
 			if (refreshTimer) clearTimeout(refreshTimer);
+			// 서버 · 앱이 이미 0.1초씩 모아 보낸다 — 여기서는 몰려온 것(resync 등)만 한 번으로.
 			refreshTimer = setTimeout(() => {
 				refreshTimer = null;
 				void refreshQuietly();
-			}, 150);
+			}, 50);
 		})
 	);
 	onDestroy(() => {
