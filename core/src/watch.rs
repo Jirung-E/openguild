@@ -13,8 +13,9 @@
 //!   `campaigns/` 도 생길 때 걸린다. `.guild/` 의 다른 것(index.db 등)이 바뀐 알림은 버린다.
 //! - **잠깐 모은다.** 첫 알림 뒤 [`SETTLE`] 동안 조용해질 때까지 모았다가 한 번 견준다(git pull 같은 폭주).
 //! - **안전망.** 네트워크 드라이브 · Docker 마운트 · WSL 의 `C:` 처럼 OS 알림이 안 오는 곳이 있다 —
-//!   [`SAFETY`] 마다 한 번은 그냥 견준다. OS 알림을 아예 걸 수 없으면 [`TICK`] 마다 폴더 시각을 보는
-//!   예전 방식으로 돈다.
+//!   [`SAFETY`] 마다 한 번은 그냥 견준다. 그때 감시도 모두 다시 건다 — `.guild/` 가 통째로 지워졌다 다시
+//!   생기는 드문 경우(Linux · Windows 는 감시가 끊긴다)도 늦어도 이만큼 뒤에는 다시 빨라진다.
+//!   OS 알림을 아예 걸 수 없으면 [`TICK`] 마다 폴더 시각을 보는 예전 방식으로 돈다.
 //!
 //! 이것은 "언제 다시 읽을지" 의 신호이지 내용이 아니다. 빠지거나 겹쳐도 다음 신호 · 다시 열기에서 맞춰진다.
 
@@ -167,7 +168,7 @@ impl Dir {
 
 /// 길드(`.guild/` 를 품은 폴더)를 보기 시작한다. 지금 있는 것은 알리지 않고, 이후 바뀌는 것만 알린다.
 pub fn start(guild_root: &Path) -> GuildWatch {
-    start_with(guild_root, Mode::Os)
+    start_with(guild_root, Mode::Os(SAFETY))
 }
 
 /// 같은 길드를 보는 쪽(서버의 SSE 연결들 · 앱의 창들)이 감시 하나를 나눠 쓴다. 다 놓으면 멈춘다.
@@ -189,8 +190,8 @@ pub fn shared(guild_root: &Path) -> Arc<GuildWatch> {
 
 #[derive(Clone, Copy)]
 enum Mode {
-    /// OS 알림 — 못 걸면 `Poll(TICK)` 로 내려간다.
-    Os,
+    /// OS 알림(안전망 주기) — 못 걸면 `Poll(TICK)` 로 내려간다.
+    Os(Duration),
     /// 폴더 시각 보기(이 주기로) — 시험이 OS 알림 없는 길을 걸어 보려고 쓴다.
     #[cfg_attr(not(test), allow(dead_code))]
     Poll(Duration),
@@ -267,16 +268,16 @@ fn start_with(guild_root: &Path, mode: Mode) -> GuildWatch {
         .collect();
     let (wake, rx) = mpsc::channel();
     let mut os = match mode {
-        Mode::Os => os_watch(&guild_root.join(".guild"), &dirs, wake.clone()),
+        Mode::Os(_) => os_watch(&guild_root.join(".guild"), &dirs, wake.clone()),
         Mode::Poll(_) => None,
     };
-    if matches!(mode, Mode::Os) && os.is_none() {
+    if matches!(mode, Mode::Os(_)) && os.is_none() {
         tracing::debug!("OS 파일 알림을 못 걸어 {TICK:?} 마다 폴더 시각을 본다");
     }
     let using_os = os.is_some();
-    let tick = match mode {
-        Mode::Poll(t) => t,
-        Mode::Os => TICK,
+    let (tick, safety) = match mode {
+        Mode::Poll(t) => (t, SAFETY),
+        Mode::Os(s) => (TICK, s),
     };
     let sender = tx.clone();
     let halt = stop.clone();
@@ -288,7 +289,7 @@ fn start_with(guild_root: &Path, mode: Mode) -> GuildWatch {
             loop {
                 let full = match os.as_mut() {
                     Some(w) => {
-                        let first = match rx.recv_timeout(SAFETY) {
+                        let first = match rx.recv_timeout(safety) {
                             Ok(m) => Some(m),
                             Err(mpsc::RecvTimeoutError::Timeout) => None,
                             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -338,8 +339,16 @@ fn settle(
         match next {
             Some(Msg::Stop) => return false,
             Some(Msg::Rearm(i)) => rearm(w, &dirs[i].path),
-            // 안전망이 깨운 것이면 모을 것이 없다.
-            None => return true,
+            // 안전망이 깨웠다 — 모을 것은 없고, 감시를 모두 다시 건다(끊겼어도 이어지게).
+            None => {
+                if let Some(dot) = dirs.first().and_then(|d| d.path.parent()) {
+                    rearm(w, dot);
+                }
+                for d in dirs {
+                    rearm(w, &d.path);
+                }
+                return true;
+            }
             Some(Msg::Changed) => {}
         }
         if Instant::now() >= until {
@@ -474,6 +483,31 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(300)).await;
         std::fs::write(c.join("C-001.comments.md"), "a").unwrap();
         hear(&mut rx, "C-001", "새 캠페인 폴더").await;
+        drop(w);
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    /// `.guild/` 를 통째로 지우고 다시 만들면 Linux · Windows 는 감시가 끊긴다 — 안전망이 다시 건다.
+    #[tokio::test]
+    async fn the_safety_net_watches_again_after_dot_guild_is_made_again() {
+        let r = root("dot");
+        let w = start_with(&r, Mode::Os(Duration::from_secs(1)));
+        assert!(w.uses_os_events());
+        let mut rx = w.subscribe();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        std::fs::remove_dir_all(r.join(".guild")).expect("감시 중인 .guild 를 못 지웠다");
+        std::fs::create_dir_all(r.join(".guild/quests")).expect(".guild 를 다시 못 만들었다");
+        // 안전망이 한 번 돌아 다시 걸 때까지.
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        let t0 = std::time::Instant::now();
+        std::fs::write(r.join(".guild/quests/DEV-009.comments.md"), "a").unwrap();
+        hear(&mut rx, "DEV-009", ".guild 를 다시 만든 뒤").await;
+        // 안전망(1초)을 기다리지 않고 곧바로 들었으면 OS 알림이 다시 걸린 것이다.
+        assert!(
+            t0.elapsed() < Duration::from_millis(300),
+            "다시 걸리지 않았다: {:?}",
+            t0.elapsed()
+        );
         drop(w);
         let _ = std::fs::remove_dir_all(&r);
     }
