@@ -239,6 +239,12 @@ mod tests {
         GuildPaths::new(&dir)
     }
 
+    /// 어제의 그 시각 — 고정 날짜는 [`KEEP_DAYS`] 가 지나면 버려져 시험이 깨진다.
+    fn ts(hms: &str) -> String {
+        let day = (Local::now() - chrono::Duration::days(1)).format("%Y-%m-%d");
+        format!("{day}T{hms}+09:00")
+    }
+
     fn at(n: &Notice, s: &str) -> Notice {
         Notice {
             at: s.into(),
@@ -273,16 +279,16 @@ mod tests {
     fn seen_counts_only_what_came_after_and_never_goes_back() {
         let p = fresh();
         let base = Notice::now(Kind::Notify, Some("p"), "x");
-        record(&p, &at(&base, "2026-11-06T10:00:00.000+09:00")).unwrap();
-        record(&p, &at(&base, "2026-11-06T10:00:00.500+09:00")).unwrap();
-        mark_seen(&p, "2026-11-06T10:00:00.000+09:00").unwrap();
+        record(&p, &at(&base, &ts("10:00:00.000"))).unwrap();
+        record(&p, &at(&base, &ts("10:00:00.500"))).unwrap();
+        mark_seen(&p, &ts("10:00:00.000")).unwrap();
         assert_eq!(
             inbox(&p).unwrap().unread,
             1,
             "같은 초 안의 뒤엣것은 안 읽었다"
         );
-        mark_seen(&p, "2026-11-06T10:00:00.500+09:00").unwrap();
-        mark_seen(&p, "2026-11-06T09:00:00.000+09:00").unwrap();
+        mark_seen(&p, &ts("10:00:00.500")).unwrap();
+        mark_seen(&p, &ts("09:00:00.000")).unwrap();
         assert_eq!(inbox(&p).unwrap().unread, 0, "앞 시각으로 되돌아갔다");
         assert!(mark_seen(&p, "어제").is_err());
     }
@@ -291,17 +297,14 @@ mod tests {
     fn dismiss_takes_out_only_that_one() {
         let p = fresh();
         let base = Notice::now(Kind::Notify, Some("p"), "x");
-        record(&p, &at(&base, "2026-11-06T10:00:00.000+09:00")).unwrap();
-        record(&p, &at(&base, "2026-11-06T10:00:01.000+09:00")).unwrap();
+        record(&p, &at(&base, &ts("10:00:00.000"))).unwrap();
+        record(&p, &at(&base, &ts("10:00:01.000"))).unwrap();
         let other = Notice {
             text: "y".into(),
-            ..at(&base, "2026-11-06T10:00:01.000+09:00")
+            ..at(&base, &ts("10:00:01.000"))
         };
         record(&p, &other).unwrap();
-        assert_eq!(
-            dismiss(&p, "2026-11-06T10:00:01.000+09:00", "x").unwrap(),
-            1
-        );
+        assert_eq!(dismiss(&p, &ts("10:00:01.000"), "x").unwrap(), 1);
         let left: Vec<_> = inbox(&p)
             .unwrap()
             .notices
@@ -311,12 +314,12 @@ mod tests {
         assert_eq!(
             left,
             [
-                ("2026-11-06T10:00:01.000+09:00".to_string(), "y".to_string()),
-                ("2026-11-06T10:00:00.000+09:00".to_string(), "x".to_string()),
+                (ts("10:00:01.000"), "y".to_string()),
+                (ts("10:00:00.000"), "x".to_string()),
             ]
         );
         assert_eq!(
-            dismiss(&p, "2026-11-06T10:00:01.000+09:00", "x").unwrap(),
+            dismiss(&p, &ts("10:00:01.000"), "x").unwrap(),
             0,
             "이미 없다"
         );
