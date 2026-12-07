@@ -5,6 +5,11 @@
  * - 이 기계의 앱: `watch_guild_changes` 를 한 번 부르고 앱 이벤트 `guild-changed` 를 듣는다.
  * - 웹 · 원격 앱: 서버의 `GET /api/changes`(SSE)를 연다. 끊기면 EventSource 가 스스로 다시 붙는다.
  *
+ * 웹은 **탭 여럿이 연결 하나를 나눠 쓴다.** 브라우저는 `http://` 서버 하나에 연결을 6개까지만 열고,
+ * SSE 는 열린 채로 그 하나를 차지한다 — 탭마다 열면 7번째 탭부터 요청이 멈춘다.
+ * 그래서 Web Locks 로 한 탭만 연결을 열고(대표), 받은 것을 BroadcastChannel 로 다른 탭에 나눈다.
+ * 대표 탭이 닫히면 기다리던 탭이 이어받는다. 둘 중 하나라도 없는 브라우저는 예전처럼 탭마다 연다.
+ *
  * 듣는 쪽이 하나라도 있을 때만 연결을 연다. 알림은 "다시 읽어라" 는 신호일 뿐 내용이 아니다.
  */
 import { httpBase, isLocalTauri } from '$lib/api/transport';
@@ -32,6 +37,61 @@ function deliver(c: GuildChange) {
 	}
 }
 
+/** 서버의 SSE 를 연다 — 받은 것마다 `send`. 닫는 함수를 돌려준다. */
+function openStream(send: (c: GuildChange) => void): () => void {
+	const es = new EventSource(`${httpBase()}/api/changes`);
+	es.addEventListener('change', (e) => {
+		try {
+			send(JSON.parse((e as MessageEvent<string>).data) as GuildChange);
+		} catch {
+			/* 모양이 틀린 것은 버린다. */
+		}
+	});
+	es.addEventListener('resync', () => send({ what: 'resync' }));
+	return () => es.close();
+}
+
+/** 탭끼리 연결 하나를 나눠 쓴다 — 대표가 되면 열고, 아니면 대표가 나눠 주는 것을 듣는다. */
+function openShared(): () => void {
+	const name = `openguild-changes:${httpBase()}`;
+	const channel = new BroadcastChannel(name);
+	channel.onmessage = (e: MessageEvent<GuildChange>) => deliver(e.data);
+	const quit = new AbortController();
+	let release: () => void = () => {};
+	navigator.locks
+		.request(name, { signal: quit.signal }, () => {
+			// 대표가 됐다 — 이 탭이 열고, 이 탭에 주고, 다른 탭에 나눈다.
+			const stop = openStream((c) => {
+				deliver(c);
+				channel.postMessage(c);
+			});
+			// 대표가 바뀌는 사이 놓쳤을 수 있다 — 모두 한 번 다시 읽는다.
+			const resync: GuildChange = { what: 'resync' };
+			deliver(resync);
+			channel.postMessage(resync);
+			return new Promise<void>((done) => {
+				release = () => {
+					stop();
+					done();
+				};
+			});
+		})
+		.catch(() => {
+			/* 그만 듣느라 기다림을 거둔 것 — 정상이다. */
+		});
+	return () => {
+		quit.abort();
+		release();
+		channel.close();
+	};
+}
+
+function canShare(): boolean {
+	return (
+		typeof BroadcastChannel !== 'undefined' && typeof navigator !== 'undefined' && !!navigator.locks
+	);
+}
+
 async function open(): Promise<void> {
 	if (close || opening) return;
 	opening = true;
@@ -43,16 +103,7 @@ async function open(): Promise<void> {
 			await invoke('watch_guild_changes');
 			close = stop;
 		} else if (typeof EventSource !== 'undefined') {
-			const es = new EventSource(`${httpBase()}/api/changes`);
-			es.addEventListener('change', (e) => {
-				try {
-					deliver(JSON.parse((e as MessageEvent<string>).data) as GuildChange);
-				} catch {
-					/* 모양이 틀린 것은 버린다. */
-				}
-			});
-			es.addEventListener('resync', () => deliver({ what: 'resync' }));
-			close = () => es.close();
+			close = canShare() ? openShared() : openStream(deliver);
 		}
 	} catch {
 		/* 못 열면 예전처럼 다시 열 때 읽는다 — 덤이다. */
