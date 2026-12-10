@@ -44,6 +44,39 @@ export function planAdd(text: string, s: number, e: number, marks: readonly Plac
 	return { remove: [...taken], add: [quoteAt(text, s, e)] };
 }
 
+/**
+ * DEV-499: [s, e) 만 지운다면 — 걸친 형광펜을 지우고, 고른 곳 앞뒤로 남는 부분을 다시 칠한다. 남는 부분끼리
+ * 겹치면(예전에 겹쳐 둔 것) 하나로 합치고, 끝의 공백은 칠하지 않는다. 걸친 것이 없으면 `null`.
+ */
+export function planErase(
+	text: string,
+	s: number,
+	e: number,
+	marks: readonly Placed[]
+): Plan | null {
+	const hit = marks.filter((m) => m.s < e && m.e > s);
+	if (hit.length === 0) return null;
+	const left: Array<[number, number]> = [];
+	for (const m of hit) {
+		if (m.s < s) left.push([m.s, s]);
+		if (m.e > e) left.push([e, m.e]);
+	}
+	left.sort((a, b) => a[0] - b[0]);
+	const merged: Array<[number, number]> = [];
+	for (const r of left) {
+		const last = merged[merged.length - 1];
+		if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+		else merged.push([...r]);
+	}
+	const add = [];
+	for (let [a, b] of merged) {
+		while (a < b && !text[a].trim()) a++;
+		while (b > a && !text[b - 1].trim()) b--;
+		if (a < b) add.push(quoteAt(text, a, b));
+	}
+	return { remove: hit.map((m) => m.id), add };
+}
+
 /** [s, e) 에 칠한 글자가 있는가 · 안 칠한 글자가 있는가(공백은 빼고). */
 export function coverage(
 	text: string,

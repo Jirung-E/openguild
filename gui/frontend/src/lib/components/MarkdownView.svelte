@@ -19,7 +19,7 @@
 	import type { Highlight } from '$lib/api/highlights';
 	import { collectText, rangeOffsets, offsetOf, findQuote, rangeAt } from '$lib/utils/text-quote';
 	import { canPaint, paintRanges, clearRanges } from '$lib/utils/highlight-paint';
-	import { planAdd, coverage, marksAt } from '$lib/utils/highlight-plan';
+	import { planAdd, planErase, coverage, marksAt } from '$lib/utils/highlight-plan';
 	import { showToast } from '$lib/stores/toast';
 	// DEV-111: mermaid 다이어그램 렌더링 — lazy import (~700KB), 블록 있을 때만.
 	// BUG-121: `theme`(ThemeChoice) 대신 `effectiveTheme` 구독 — system 모드에서
@@ -285,7 +285,15 @@
 	/** 글이 바뀌어 못 찾은 형광펜 — 말없이 버리지 않고 알린다. */
 	let missing = $state<Highlight[]>([]);
 	/** 글을 고르면 뜨는 [형광펜] 버튼. */
-	let addAt = $state<{ x: number; y: number; s: number; e: number } | null>(null);
+	/** DEV-499: 칠한 글자가 섞였으면 [지우기](고른 부분만), 안 칠한 글자가 섞였으면 [형광펜]. */
+	let addAt = $state<{
+		x: number;
+		y: number;
+		s: number;
+		e: number;
+		canAdd: boolean;
+		canErase: boolean;
+	} | null>(null);
 	/** 칠한 곳을 누르면 뜨는 [지우기] — 그 자리에 든 형광펜 모두(예전에 겹쳐 둔 것까지). */
 	let removeAt = $state<{ x: number; y: number; ids: string[] } | null>(null);
 
@@ -354,14 +362,23 @@
 			const map = collectText(container);
 			const at = rangeOffsets(map, range);
 			// BUG-412: 이미 다 칠한 곳이면 [형광펜] 을 띄우지 않는다 — 또 칠하면 겹쳐 쌓였다.
-			if (!at || !coverage(map.text, at[0], at[1], spans()).unpainted) {
+			// DEV-499: 칠한 글자가 섞였으면 [지우기] — 고른 부분만 지운다.
+			const cov = at && coverage(map.text, at[0], at[1], spans());
+			if (!at || !cov || (!cov.unpainted && !cov.painted)) {
 				addAt = null;
 				return;
 			}
 			const rects = range.getClientRects();
 			const last = rects[rects.length - 1] ?? range.getBoundingClientRect();
 			removeAt = null;
-			addAt = { x: last.right, y: last.bottom, s: at[0], e: at[1] };
+			addAt = {
+				x: last.right,
+				y: last.bottom,
+				s: at[0],
+				e: at[1],
+				canAdd: cov.unpainted,
+				canErase: cov.painted
+			};
 		}, 0);
 	}
 
@@ -377,6 +394,26 @@
 		const map = collectText(container);
 		// BUG-412: 겹치거나 맞닿은 형광펜은 하나로 합친다 — 옛것을 지우고 합친 것을 칠한다(한 번에).
 		const plan = planAdd(map.text, at.s, at.e, spans());
+		const part = hlPart;
+		try {
+			if (plan) {
+				await editHighlights(hlTarget, {
+					remove: plan.remove,
+					add: plan.add.map((q) => ({ part, ...q }))
+				});
+			}
+			window.getSelection()?.removeAllRanges();
+		} catch (e) {
+			showToast(e instanceof Error ? e.message : t('hl.failed', $locale), 'error');
+		}
+	}
+
+	/** DEV-499: 고른 부분만 지운다 — 걸친 형광펜을 지우고 앞뒤 남는 부분을 다시 칠한다(한 번에). */
+	async function doErase() {
+		const at = addAt;
+		if (!at || !container || !hlTarget || !hlPart) return;
+		addAt = null;
+		const plan = planErase(collectText(container).text, at.s, at.e, spans());
 		const part = hlPart;
 		try {
 			if (plan) {
@@ -703,9 +740,16 @@
 		style:top="{addAt.y}px"
 		onmousedown={(e) => e.preventDefault()}
 	>
-		<button type="button" class="hl-pop-btn" onclick={doAdd}>
-			<span class="hl-swatch" aria-hidden="true"></span>{t('hl.add', $locale)}
-		</button>
+		{#if addAt.canAdd}
+			<button type="button" class="hl-pop-btn" onclick={doAdd}>
+				<span class="hl-swatch" aria-hidden="true"></span>{t('hl.add', $locale)}
+			</button>
+		{/if}
+		{#if addAt.canErase}
+			<button type="button" class="hl-pop-btn" onclick={doErase}>
+				{t('hl.remove', $locale)}
+			</button>
+		{/if}
 	</div>
 {/if}
 {#if removeAt}
@@ -733,6 +777,9 @@
 		z-index: 1150; /* 붙은 입력창(1100) 위, 검색 팔레트(1200) 아래. */
 		margin-top: var(--sp-4);
 		transform: translateX(-50%);
+		/* DEV-499: [형광펜] · [지우기] 가 함께 뜰 때. */
+		display: flex;
+		gap: var(--sp-4);
 	}
 	.hl-pop-btn {
 		display: inline-flex;

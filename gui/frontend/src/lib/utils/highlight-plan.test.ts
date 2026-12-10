@@ -1,6 +1,6 @@
 // BUG-412: 겹친 형광펜 합치기.
 import { describe, it, expect } from 'vitest';
-import { planAdd, coverage, marksAt, type Placed } from './highlight-plan';
+import { planAdd, planErase, coverage, marksAt, type Placed } from './highlight-plan';
 
 const text = '가나다라마바사 아자차카타파하';
 const at = (w: string, id: string): Placed => {
@@ -58,5 +58,36 @@ describe('BUG-412 coverage · marksAt', () => {
 	it('누른 자리의 형광펜은 겹친 것까지 모두', () => {
 		expect(marksAt(text.indexOf('다'), marks).sort()).toEqual(['a', 'b']);
 		expect(marksAt(text.indexOf('가'), marks)).toEqual([]);
+	});
+});
+
+describe('DEV-499 planErase', () => {
+	it('가운데만 지우면 앞뒤가 남는다', () => {
+		const p = planErase(text, ...span('라마'), [at('나다라마바사', 'a')])!;
+		expect(p.remove).toEqual(['a']);
+		expect(p.add.map((q) => q.exact)).toEqual(['나다', '바사']);
+		expect(p.add[1].prefix.endsWith('라마')).toBe(true);
+	});
+	it('끝까지 고르면 한쪽만, 다 고르면 아무것도 안 남는다', () => {
+		expect(planErase(text, ...span('바사'), [at('마바사', 'a')])!.add.map((q) => q.exact)).toEqual([
+			'마'
+		]);
+		expect(planErase(text, ...span('가나다라'), [at('나다', 'a')])!.add).toEqual([]);
+	});
+	it('남는 쪽 끝의 공백은 칠하지 않는다', () => {
+		const p = planErase(text, ...span('아자'), [at('바사 아자차', 'a')])!;
+		expect(p.add.map((q) => q.exact)).toEqual(['바사', '차']);
+	});
+	it('여러 개에 걸치면 모두에서 지우고, 겹쳐 둔 것의 남은 쪽은 하나로', () => {
+		const p = planErase(text, ...span('라마'), [
+			at('나다라', 'a'),
+			at('다라마바', 'b'),
+			at('카타', 'c')
+		])!;
+		expect(p.remove.sort()).toEqual(['a', 'b']);
+		expect(p.add.map((q) => q.exact)).toEqual(['나다', '바']);
+	});
+	it('걸친 것이 없으면 null', () => {
+		expect(planErase(text, ...span('아자'), [at('나다', 'a')])).toBeNull();
 	});
 });
