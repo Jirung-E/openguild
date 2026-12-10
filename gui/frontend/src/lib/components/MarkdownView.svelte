@@ -19,7 +19,8 @@
 	import type { Highlight } from '$lib/api/highlights';
 	import { collectText, rangeOffsets, offsetOf, findQuote, rangeAt } from '$lib/utils/text-quote';
 	import { canPaint, paintRanges, clearRanges } from '$lib/utils/highlight-paint';
-	import { planAdd, planErase, coverage, marksAt } from '$lib/utils/highlight-plan';
+	import { planAdd, planErase, coverage, marksAt, type Plan } from '$lib/utils/highlight-plan';
+	import { highlightMode } from '$lib/stores/highlightMode';
 	import { showToast } from '$lib/stores/toast';
 	// DEV-111: mermaid 다이어그램 렌더링 — lazy import (~700KB), 블록 있을 때만.
 	// BUG-121: `theme`(ThemeChoice) 대신 `effectiveTheme` 구독 — system 모드에서
@@ -293,6 +294,8 @@
 		e: number;
 		canAdd: boolean;
 		canErase: boolean;
+		/** DEV-500: 화면 오른쪽 위에 고정(`fixed` 방식). */
+		fixed?: boolean;
 	} | null>(null);
 	/** 칠한 곳을 누르면 뜨는 [지우기] — 그 자리에 든 형광펜 모두(예전에 겹쳐 둔 것까지). */
 	let removeAt = $state<{ x: number; y: number; ids: string[] } | null>(null);
@@ -338,62 +341,172 @@
 		);
 	}
 
-	/** 고른 글이 이 글 안이면 [형광펜] 을 띄운다. */
+	/** 지금 고른 글이 이 글 안이면 — 글자 위치와, 칠할 것 · 지울 것이 있는지. */
+	function selectionPick() {
+		const sel = window.getSelection();
+		if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !container) return null;
+		const range = sel.getRangeAt(0);
+		if (!container.contains(range.commonAncestorContainer)) return null;
+		const map = collectText(container);
+		const at = rangeOffsets(map, range);
+		if (!at) return null;
+		// BUG-412: 이미 다 칠한 곳이면 [형광펜] 을 띄우지 않는다 — 또 칠하면 겹쳐 쌓였다.
+		// DEV-499: 칠한 글자가 섞였으면 [지우기] — 고른 부분만 지운다.
+		const cov = coverage(map.text, at[0], at[1], spans());
+		if (!cov.unpainted && !cov.painted) return null;
+		return { range, s: at[0], e: at[1], canAdd: cov.unpainted, canErase: cov.painted };
+	}
+
+	/** DEV-500: 터치로 고른 곳을 누른 때 — 뒤따르는 마우스 흉내 이벤트가 띄운 팝업을 닫지 않게. */
+	let touchPickAt = 0;
+
+	/** 고른 글이 이 글 안이면 [형광펜] 을 띄운다(방식에 따라). */
 	function onSelectEnd(e?: MouseEvent) {
 		if (!hlOn || !container) return;
 		// BUG-379: 오른쪽 · 가운데 버튼은 고르기가 아니다 — WebKit 은 우클릭하면 그 단어를 골라 버려서, 이미
 		// 칠한 글에 [형광펜] 이 떴다.
 		if (e && e.button !== 0) {
-			if (e.button === 2) onMarkContext(e);
+			if (e.button !== 2) return;
+			if (finishRightDrag(e)) return;
+			if ($highlightMode === 'context') {
+				const pick = rightPick;
+				rightPick = null;
+				if (pick) {
+					removeAt = null;
+					addAt = { ...pick, x: e.clientX, y: e.clientY };
+					window.getSelection()?.removeAllRanges();
+					const r = container && rangeAt(collectText(container), pick.s, pick.e);
+					if (r) window.getSelection()?.addRange(r);
+					return;
+				}
+			}
+			onMarkContext(e);
 			return;
 		}
+		// DEV-500: 우클릭 방식 · 우클릭 끌기 방식에서는 왼쪽으로 고르기만 해서는 띄우지 않는다.
+		if ($highlightMode === 'context' || $highlightMode === 'rdrag') {
+			if (Date.now() - touchPickAt > 800) addAt = null;
+			return;
+		}
+		const fixed = $highlightMode === 'fixed';
 		// 마우스를 뗀 직후에는 선택이 아직 안 굳은 브라우저가 있다 — 한 틱 뒤에 본다.
 		setTimeout(() => {
-			const sel = window.getSelection();
-			if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !container) {
+			const pick = selectionPick();
+			if (!pick) {
 				addAt = null;
 				return;
 			}
-			const range = sel.getRangeAt(0);
-			if (!container.contains(range.commonAncestorContainer)) {
-				addAt = null;
-				return;
-			}
-			const map = collectText(container);
-			const at = rangeOffsets(map, range);
-			// BUG-412: 이미 다 칠한 곳이면 [형광펜] 을 띄우지 않는다 — 또 칠하면 겹쳐 쌓였다.
-			// DEV-499: 칠한 글자가 섞였으면 [지우기] — 고른 부분만 지운다.
-			const cov = at && coverage(map.text, at[0], at[1], spans());
-			if (!at || !cov || (!cov.unpainted && !cov.painted)) {
-				addAt = null;
-				return;
-			}
-			const rects = range.getClientRects();
-			const last = rects[rects.length - 1] ?? range.getBoundingClientRect();
+			const rects = pick.range.getClientRects();
+			const last = rects[rects.length - 1] ?? pick.range.getBoundingClientRect();
 			removeAt = null;
 			addAt = {
 				x: last.right,
 				y: last.bottom,
-				s: at[0],
-				e: at[1],
-				canAdd: cov.unpainted,
-				canErase: cov.painted
+				s: pick.s,
+				e: pick.e,
+				canAdd: pick.canAdd,
+				canErase: pick.canErase,
+				fixed
 			};
 		}, 0);
 	}
+
+	/** DEV-500(`context`): 고른 곳 위의 점이면 그 고른 것. 고른 곳 밖이면 `null`. */
+	function pickUnder(x: number, y: number) {
+		const pick = selectionPick();
+		const at = offsetAtPoint(x, y);
+		if (!pick || at == null || at < pick.s || at > pick.e) return null;
+		return { s: pick.s, e: pick.e, canAdd: pick.canAdd, canErase: pick.canErase };
+	}
+	/**
+	 * DEV-500(`context`): 우클릭을 **누를 때** 고른 곳 위였는지. 맥(WebKit · 크롬)은 우클릭하면 그 단어를 새로
+	 * 골라 버려서, 뗄 때 보면 고른 곳 밖을 눌러도 '고른 곳 위' 가 된다.
+	 */
+	let rightPick: ReturnType<typeof pickUnder> = null;
+
+	function pickAtPoint(x: number, y: number): boolean {
+		const pick = pickUnder(x, y);
+		if (!pick) return false;
+		removeAt = null;
+		addAt = { x, y, ...pick };
+		return true;
+	}
+
+	/** DEV-500(`context`, 터치): 고른 곳을 누르면 팝업 — 누르는 순간 고른 글이 풀리는 기기가 있어 누를 때 본다. */
+	function onPointerDown(e: PointerEvent) {
+		if (!hlOn || e.pointerType !== 'touch' || $highlightMode !== 'context') return;
+		if (pickAtPoint(e.clientX, e.clientY)) touchPickAt = Date.now();
+	}
+
+	// ── DEV-500(`rdrag`): 우클릭으로 끌면 바로 칠한다 ──
+	let rdrag: { start: number; end: number } | null = null;
+
+	function onMouseDown(e: MouseEvent) {
+		if (!hlOn || !container || e.button !== 2) return;
+		if ($highlightMode === 'context') {
+			rightPick = pickUnder(e.clientX, e.clientY);
+			return;
+		}
+		if ($highlightMode !== 'rdrag') return;
+		const at = offsetAtPoint(e.clientX, e.clientY);
+		if (at == null) return;
+		// WebKit 이 우클릭한 단어를 고르지 않게.
+		e.preventDefault();
+		rdrag = { start: at, end: at };
+		addAt = null;
+		removeAt = null;
+		document.addEventListener('mousemove', onRightDragMove);
+		document.addEventListener('mouseup', onRightDragUp);
+	}
+
+	function onRightDragMove(e: MouseEvent) {
+		if (!rdrag || !container) return;
+		const at = offsetAtPoint(e.clientX, e.clientY);
+		if (at == null) return;
+		rdrag.end = at;
+		// 끄는 동안 어디까지인지 고른 글로 보여 준다.
+		const sel = window.getSelection();
+		const [a, b] = [Math.min(rdrag.start, at), Math.max(rdrag.start, at)];
+		const r = a < b ? rangeAt(collectText(container), a, b) : null;
+		sel?.removeAllRanges();
+		if (r) sel?.addRange(r);
+	}
+
+	/** 글 밖에서 뗐을 때. 글 안에서 떼면 `onSelectEnd` 가 먼저 끝낸다. */
+	function onRightDragUp(e: MouseEvent) {
+		if (e.button === 2) finishRightDrag(e);
+	}
+
+	/** 끌기를 끝낸다 — 끈 것이 있으면 칠하거나(다 칠한 곳이면 지우고) `true`. 제자리 우클릭이면 `false`. */
+	function finishRightDrag(e: MouseEvent): boolean {
+		if (!rdrag) return false;
+		document.removeEventListener('mousemove', onRightDragMove);
+		document.removeEventListener('mouseup', onRightDragUp);
+		const start = rdrag.start;
+		const end = offsetAtPoint(e.clientX, e.clientY) ?? rdrag.end;
+		rdrag = null;
+		if (start === end || !container) return false;
+		window.getSelection()?.removeAllRanges();
+		const [a, b] = [Math.min(start, end), Math.max(start, end)];
+		const text = collectText(container).text;
+		const cov = coverage(text, a, b, spans());
+		if (cov.unpainted) void apply(planAdd(text, a, b, spans()));
+		else if (cov.painted) void apply(planErase(text, a, b, spans()));
+		return true;
+	}
+	$effect(() => () => {
+		document.removeEventListener('mousemove', onRightDragMove);
+		document.removeEventListener('mouseup', onRightDragUp);
+	});
 
 	/** 칠한 자리 — 글자 위치로. */
 	function spans() {
 		return placed.map((p) => ({ id: p.h.id, s: p.s, e: p.e }));
 	}
 
-	async function doAdd() {
-		const at = addAt;
-		if (!at || !container || !hlTarget || !hlPart) return;
-		addAt = null;
-		const map = collectText(container);
-		// BUG-412: 겹치거나 맞닿은 형광펜은 하나로 합친다 — 옛것을 지우고 합친 것을 칠한다(한 번에).
-		const plan = planAdd(map.text, at.s, at.e, spans());
+	/** 지우고 칠하기를 한 번에 적는다. */
+	async function apply(plan: Plan | null) {
+		if (!hlTarget || !hlPart) return;
 		const part = hlPart;
 		try {
 			if (plan) {
@@ -408,24 +521,20 @@
 		}
 	}
 
+	async function doAdd() {
+		const at = addAt;
+		if (!at || !container) return;
+		addAt = null;
+		// BUG-412: 겹치거나 맞닿은 형광펜은 하나로 합친다 — 옛것을 지우고 합친 것을 칠한다(한 번에).
+		await apply(planAdd(collectText(container).text, at.s, at.e, spans()));
+	}
+
 	/** DEV-499: 고른 부분만 지운다 — 걸친 형광펜을 지우고 앞뒤 남는 부분을 다시 칠한다(한 번에). */
 	async function doErase() {
 		const at = addAt;
-		if (!at || !container || !hlTarget || !hlPart) return;
+		if (!at || !container) return;
 		addAt = null;
-		const plan = planErase(collectText(container).text, at.s, at.e, spans());
-		const part = hlPart;
-		try {
-			if (plan) {
-				await editHighlights(hlTarget, {
-					remove: plan.remove,
-					add: plan.add.map((q) => ({ part, ...q }))
-				});
-			}
-			window.getSelection()?.removeAllRanges();
-		} catch (e) {
-			showToast(e instanceof Error ? e.message : t('hl.failed', $locale), 'error');
-		}
+		await apply(planErase(collectText(container).text, at.s, at.e, spans()));
 	}
 
 	async function doRemove(ids: string[]) {
@@ -442,8 +551,8 @@
 		await doRemove(missing.map((h) => h.id));
 	}
 
-	/** 누른 곳이 칠한 자리면 그 자리의 형광펜들(BUG-412: 예전에 겹쳐 둔 것까지). 없으면 `null`. */
-	function markAtPoint(x: number, y: number): string[] | null {
+	/** 화면 좌표 → 이 글의 글자 위치. 글 밖이면 `null`. */
+	function offsetAtPoint(x: number, y: number): number | null {
 		type CaretDoc = Document & {
 			caretRangeFromPoint?: (x: number, y: number) => Range | null;
 			caretPositionFromPoint?: (
@@ -465,8 +574,13 @@
 				offset = p.offset;
 			}
 		}
-		if (!node || !container) return null;
-		const at = offsetOf(collectText(container), node, offset);
+		if (!node || !container || !container.contains(node)) return null;
+		return offsetOf(collectText(container), node, offset);
+	}
+
+	/** 누른 곳이 칠한 자리면 그 자리의 형광펜들(BUG-412: 예전에 겹쳐 둔 것까지). 없으면 `null`. */
+	function markAtPoint(x: number, y: number): string[] | null {
+		const at = offsetAtPoint(x, y);
 		if (at == null) return null;
 		// 글자 사이를 누른 것 — 누른 쪽 글자로 본다(앞 글자 끝이면 그 글자).
 		const ids = marksAt(at, spans());
@@ -476,6 +590,7 @@
 
 	function onMarkClick(e: MouseEvent) {
 		if (!hlOn || placed.length === 0) return;
+		if (Date.now() - touchPickAt < 800) return; // DEV-500: 고른 곳을 누른 것이다.
 		// 링크는 링크로 — 칠한 링크를 눌러도 이동한다.
 		if ((e.target as HTMLElement).closest?.('a')) return;
 		const sel = window.getSelection();
@@ -501,7 +616,15 @@
 	}
 	/** 브라우저로 볼 때는 우클릭 메뉴가 살아 있다 — 칠한 곳에서는 [지우기] 와 겹치지 않게 막는다. */
 	function onContextMenu(e: MouseEvent) {
-		if (hlOn && placed.length > 0 && markAtPoint(e.clientX, e.clientY)) e.preventDefault();
+		if (!hlOn) return;
+		// DEV-500: 우클릭 끌기 방식은 우클릭이 곧 칠하기다. 우클릭 방식은 고른 곳에서 팝업이 뜬다.
+		if ($highlightMode === 'rdrag') return e.preventDefault();
+		if ($highlightMode === 'context') {
+			const pick = selectionPick();
+			const at = offsetAtPoint(e.clientX, e.clientY);
+			if (pick && at != null && at >= pick.s && at <= pick.e) return e.preventDefault();
+		}
+		if (placed.length > 0 && markAtPoint(e.clientX, e.clientY)) e.preventDefault();
 	}
 
 	// 바깥을 누르거나, Esc 거나, 화면이 움직이면 띄운 버튼을 닫는다 — 버튼은 화면 좌표에 붙어 있다.
@@ -510,6 +633,10 @@
 		const close = () => {
 			addAt = null;
 			removeAt = null;
+		};
+		// DEV-500: 오른쪽 위에 고정한 팝업은 글을 따라가지 않으니 움직여도 그대로 둔다.
+		const onScroll = () => {
+			if (!addAt?.fixed || removeAt) close();
 		};
 		const onDown = (e: MouseEvent) => {
 			if ((e.target as HTMLElement).closest?.('.hl-pop')) return;
@@ -522,12 +649,12 @@
 		};
 		document.addEventListener('mousedown', onDown, true);
 		document.addEventListener('keydown', onKey);
-		window.addEventListener('scroll', close, true);
+		window.addEventListener('scroll', onScroll, true);
 		window.addEventListener('resize', close);
 		return () => {
 			document.removeEventListener('mousedown', onDown, true);
 			document.removeEventListener('keydown', onKey);
-			window.removeEventListener('scroll', close, true);
+			window.removeEventListener('scroll', onScroll, true);
 			window.removeEventListener('resize', close);
 		};
 	});
@@ -711,6 +838,8 @@
 	onmouseout={onContainerOut}
 	onclick={onContainerClick}
 	onmouseup={onSelectEnd}
+	onmousedown={onMouseDown}
+	onpointerdown={onPointerDown}
 	oncontextmenu={onContextMenu}
 	onkeyup={(e) => {
 		if (e.shiftKey) onSelectEnd();
@@ -736,8 +865,9 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="hl-pop"
-		style:left="{addAt.x}px"
-		style:top="{addAt.y}px"
+		class:fixed={addAt.fixed}
+		style:left={addAt.fixed ? null : `${addAt.x}px`}
+		style:top={addAt.fixed ? null : `${addAt.y}px`}
 		onmousedown={(e) => e.preventDefault()}
 	>
 		{#if addAt.canAdd}
@@ -780,6 +910,13 @@
 		/* DEV-499: [형광펜] · [지우기] 가 함께 뜰 때. */
 		display: flex;
 		gap: var(--sp-4);
+	}
+	/* DEV-500: 오른쪽 위에 고정 — 머리 띠 바로 아래. */
+	.hl-pop.fixed {
+		top: calc(var(--nav-h, 3.25rem) + var(--titlebar-h, 0px) + var(--sp-8));
+		right: var(--sp-16);
+		margin-top: 0;
+		transform: none;
 	}
 	.hl-pop-btn {
 		display: inline-flex;

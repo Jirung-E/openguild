@@ -1305,6 +1305,19 @@ const DICT: Record<string, { ko: string; en: string }> = {
 	},
 	// DEV-443: 개인 형광펜.
 	'hl.add': { ko: '형광펜', en: 'Highlight' },
+	// DEV-500: 칠하는 방식.
+	'settings.hlMode': { ko: '형광펜 칠하기', en: 'Highlighting' },
+	'settings.hlMode.popup': { ko: '고르면 옆에 팝업', en: 'Select → popup beside it' },
+	'settings.hlMode.fixed': { ko: '고르면 오른쪽 위에 팝업', en: 'Select → popup at top right' },
+	'settings.hlMode.context': {
+		ko: '고른 뒤 우클릭하면 팝업',
+		en: 'Select, then right-click → popup'
+	},
+	'settings.hlMode.rdrag': { ko: '우클릭으로 끌면 바로 칠하기', en: 'Right-drag to highlight' },
+	'settings.hlModeHint': {
+		ko: '터치 화면: "고른 뒤 우클릭" 은 고른 곳을 누르면 되고, "우클릭으로 끌기" 는 쓸 수 없습니다. 우클릭으로 끌 때 다 칠한 곳을 끌면 그만큼 지웁니다.',
+		en: 'On touch screens, "right-click" means tapping the selection, and right-drag is not available. Right-dragging over highlighted text removes that part.'
+	},
 	'hl.remove': { ko: '형광펜 지우기', en: 'Remove highlight' },
 	'hl.failed': { ko: '형광펜을 저장하지 못했습니다', en: 'Could not save the highlight' },
 	'hl.missingPre': { ko: '형광펜 ', en: '' },

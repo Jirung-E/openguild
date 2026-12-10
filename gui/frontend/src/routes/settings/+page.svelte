@@ -47,6 +47,12 @@
 	// DEV-456: 상단바에 놓을 페이지.
 	import { navPages, setNavPages, resetNavPages } from '$lib/stores/navPages';
 	import {
+		highlightMode,
+		setHighlightMode,
+		HIGHLIGHT_MODES,
+		type HighlightMode
+	} from '$lib/stores/highlightMode';
+	import {
 		NAV_PAGE_LABEL_KEY,
 		DEFAULT_NAV_PAGES,
 		REQUIRED_NAV_PAGE,
@@ -553,6 +559,23 @@
 				{/each}
 				<dt></dt>
 				<dd><p class="scale-hint">{t('settings.fontHint', $locale)}</p></dd>
+
+				<!-- DEV-500: 형광펜 칠하는 방식. -->
+				<dt>{t('settings.hlMode', $locale)}</dt>
+				<dd class="ui-scale">
+					<div class="scale-row">
+						<Select
+							value={$highlightMode}
+							onchange={(e) => setHighlightMode(e.currentTarget.value as HighlightMode)}
+							aria-label={t('settings.hlMode', $locale)}
+						>
+							{#each HIGHLIGHT_MODES as m (m)}
+								<option value={m}>{t(`settings.hlMode.${m}`, $locale)}</option>
+							{/each}
+						</Select>
+					</div>
+					<p class="scale-hint">{t('settings.hlModeHint', $locale)}</p>
+				</dd>
 
 				<!-- DEV-101 fix2: 컨텐츠 표시 영역 폭 — UI scale 과 별개. -->
 				<dt>{t('settings.contentWidth', $locale)}</dt>
