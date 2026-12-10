@@ -4480,6 +4480,42 @@ impl Backend {
         }
     }
 
+    /// BUG-412: 지우기와 칠하기를 한 번에 — 겹친 형광펜을 합칠 때.
+    fn highlight_edit(
+        &self,
+        target: &str,
+        part: &str,
+        remove: Vec<String>,
+        q: openguild_core::highlight_text::Quote,
+    ) -> Result<openguild_core::repo::highlights::Highlight> {
+        if remove.is_empty() {
+            return self.highlight_add(target, part, q);
+        }
+        let mut added: Vec<openguild_core::repo::highlights::Highlight> = match self {
+            Backend::Http(c) => c.post(
+                &format!("/api/highlights/edit?target={}", urlenc(target)),
+                &serde_json::json!({
+                    "remove": remove,
+                    "add": [{ "part": part, "exact": q.exact, "prefix": q.prefix, "suffix": q.suffix }],
+                }),
+            )?,
+            Backend::Local(l) => Self::map_err(l.rt.block_on(openguild_core::ops::highlights::edit_highlights(
+                &l.store,
+                target,
+                openguild_core::ops::highlights::EditHighlights {
+                    remove,
+                    add: vec![openguild_core::ops::highlights::NewHighlight {
+                        part: part.to_string(),
+                        exact: q.exact,
+                        prefix: q.prefix,
+                        suffix: q.suffix,
+                    }],
+                },
+            )))?,
+        };
+        Ok(added.remove(0))
+    }
+
     fn highlight_remove(&self, target: &str, hl_id: &str) -> Result<bool> {
         match self {
             Backend::Http(c) => {
@@ -6054,13 +6090,28 @@ fn run_highlight_cmd(
             let target = c.highlight_target(scope, &id)?;
             let source = c.highlight_source(scope, &target, &part)?;
             let q = openguild_core::highlight_text::quote(&source, &text, nth)?;
-            // 같은 자리를 또 칠하면 화면에는 그대로인데 목록만 늘어난다 — 있는 것을 돌려준다.
-            let same = c.highlight_list(&target)?.into_iter().find(|h| {
-                h.part == part && h.exact == q.exact && h.prefix == q.prefix && h.suffix == q.suffix
-            });
-            let (h, fresh) = match same {
-                Some(h) => (h, false),
-                None => (c.highlight_add(&target, &part, q)?, true),
+            // BUG-412: 이미 칠한 곳과 겹치거나 맞닿으면 하나로 합친다 — 겹쳐 쌓이면 여러 번 지워야 없어진다.
+            let same_part: Vec<_> = c
+                .highlight_list(&target)?
+                .into_iter()
+                .filter(|h| h.part == part)
+                .collect();
+            let quotes: Vec<_> = same_part
+                .iter()
+                .map(|h| openguild_core::highlight_text::Quote {
+                    exact: h.exact.clone(),
+                    prefix: h.prefix.clone(),
+                    suffix: h.suffix.clone(),
+                })
+                .collect();
+            let (merged, inside) = openguild_core::highlight_text::merge(&source, &q, &quotes);
+            let (h, fresh) = match inside.as_slice() {
+                // 칠한 곳 하나 안에 다 들어 있다 — 화면은 그대로이니 있는 것을 돌려준다.
+                [i] if quotes[*i].exact == merged.exact => (same_part[*i].clone(), false),
+                _ => {
+                    let remove = inside.iter().map(|&i| same_part[i].id.clone()).collect();
+                    (c.highlight_edit(&target, &part, remove, merged)?, true)
+                }
             };
             if json {
                 json_println!(h);
@@ -14702,6 +14753,18 @@ scope = ["gui"]
             (got[0].part.as_str(), got[0].exact.as_str()),
             ("body", "굵은 글과 DEV-1 링크")
         );
+        // BUG-412: 안쪽을 또 칠해도 늘지 않고, 겹치게 칠하면 하나로 합친다.
+        add("글과").unwrap();
+        add("링크").unwrap();
+        assert_eq!(
+            c.highlight_list(&target).unwrap().len(),
+            1,
+            "안쪽을 칠해 늘었다"
+        );
+        add("굵은 글").unwrap();
+        let got = c.highlight_list(&target).unwrap();
+        assert_eq!(got.len(), 1, "겹쳐 칠해 늘었다");
+        assert_eq!(got[0].exact, "굵은 글과 DEV-1 링크");
 
         let remove = |hl: &str| {
             run_highlight_cmd(
@@ -14720,6 +14783,15 @@ scope = ["gui"]
             "없는 형광펜을 지웠는데 오류가 아니다"
         );
         assert!(c.highlight_list(&target).unwrap().is_empty());
+
+        add("굵은 글과").unwrap();
+        add("과 DEV-1").unwrap();
+        let got = c.highlight_list(&target).unwrap();
+        assert_eq!(
+            got.iter().map(|h| h.exact.as_str()).collect::<Vec<_>>(),
+            ["굵은 글과 DEV-1"],
+            "겹친 둘이 하나로 합쳐지지 않았다"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

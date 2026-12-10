@@ -231,6 +231,83 @@ pub fn quote(markdown: &str, wanted: &str, nth: Option<usize>) -> AppResult<Quot
     })
 }
 
+/// 저장된 인용을 글에서 찾는다 → [시작, 끝) 글자 위치. 화면의 `findQuote`(`text-quote.ts`)와 같다 — 칠한
+/// 글이 그대로 있는 자리 중 앞뒤 글자가 가장 많이 맞는 곳, 같으면 앞의 것.
+pub fn find_quote(text: &[char], q: &Quote) -> Option<(usize, usize)> {
+    let exact: Vec<char> = q.exact.chars().collect();
+    let prefix: Vec<char> = q.prefix.chars().collect();
+    let suffix: Vec<char> = q.suffix.chars().collect();
+    if exact.is_empty() || exact.len() > text.len() {
+        return None;
+    }
+    let mut best = None;
+    let mut best_score = -1i64;
+    for i in 0..=text.len() - exact.len() {
+        if text[i..i + exact.len()] != exact[..] {
+            continue;
+        }
+        let before = &text[i.saturating_sub(prefix.len())..i];
+        let end = i + exact.len();
+        let after = &text[end..(end + suffix.len()).min(text.len())];
+        let tail = before
+            .iter()
+            .rev()
+            .zip(prefix.iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let head = after
+            .iter()
+            .zip(suffix.iter())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let score = (tail + head) as i64;
+        if score > best_score {
+            best = Some((i, end));
+            best_score = score;
+        }
+    }
+    best
+}
+
+/// BUG-412: 새로 칠할 `new` 가 이미 칠한 `others` 와 겹치거나 맞닿으면 **하나로 합친다** — 같은 글자에
+/// 형광펜이 겹쳐 쌓이면 여러 번 지워야 없어진다. 돌려주는 것: 칠할 인용과, 그 안에 든(그래서 지울)
+/// `others` 의 번호. 화면에서 못 찾는 것은 건드리지 않는다.
+pub fn merge(markdown: &str, new: &Quote, others: &[Quote]) -> (Quote, Vec<usize>) {
+    let text = screen(markdown).text;
+    let Some((mut s, mut e)) = find_quote(&text, new) else {
+        return (new.clone(), Vec::new());
+    };
+    let spans: Vec<Option<(usize, usize)>> = others.iter().map(|o| find_quote(&text, o)).collect();
+    let mut taken = vec![false; others.len()];
+    // 합칠수록 넓어져 새로 닿는 것이 생긴다 — 더 없을 때까지.
+    loop {
+        let mut grew = false;
+        for (i, sp) in spans.iter().enumerate() {
+            if let Some((a, b)) = *sp
+                && !taken[i]
+                && a <= e
+                && b >= s
+            {
+                taken[i] = true;
+                s = s.min(a);
+                e = e.max(b);
+                grew = true;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    let take = |a: usize, b: usize| text[a..b].iter().collect::<String>();
+    let q = Quote {
+        exact: take(s, e),
+        prefix: take(s.saturating_sub(CONTEXT), s),
+        suffix: take(e, (e + CONTEXT).min(text.len())),
+    };
+    let ids = (0..others.len()).filter(|&i| taken[i]).collect();
+    (q, ids)
+}
+
 /// 공백이 이어지면 하나(`' '`)로 — 각 글자가 원래 몇 번째 글자였는지와 함께.
 fn collapse(chars: impl Iterator<Item = char>) -> Vec<(char, usize)> {
     let mut out: Vec<(char, usize)> = Vec::new();
@@ -250,6 +327,28 @@ fn collapse(chars: impl Iterator<Item = char>) -> Vec<(char, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn q(md: &str, w: &str) -> Quote {
+        quote(md, w, None).unwrap()
+    }
+
+    /// BUG-412: 겹치거나 맞닿으면 하나로, 떨어진 것은 그대로.
+    #[test]
+    fn overlapping_and_touching_marks_merge() {
+        let md = "가나다라마바사 아자차카타파하\n";
+        let others = [q(md, "나다라"), q(md, "마바"), q(md, "카타")];
+        let (m, ids) = merge(md, &q(md, "라마"), &others);
+        assert_eq!(m.exact, "나다라마바");
+        assert_eq!(ids, [0, 1]);
+        // 맞닿기만 해도 잇는다 — 둘로 나뉘어 있으면 지울 때 두 번 눌러야 한다.
+        let (m, ids) = merge(md, &q(md, "사"), &others[1..2]);
+        assert_eq!((m.exact.as_str(), ids), ("마바사", vec![0]));
+        // 이미 칠한 곳 안이면 그것 그대로다.
+        let (m, ids) = merge(md, &q(md, "다"), &others[..1]);
+        assert_eq!((m.exact.as_str(), ids), ("나다라", vec![0]));
+        let (m, ids) = merge(md, &q(md, "아자"), &others);
+        assert_eq!((m.exact.as_str(), ids.len()), ("아자", 0));
+    }
 
     #[test]
     fn markdown_marks_are_not_on_the_screen() {

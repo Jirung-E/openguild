@@ -826,6 +826,7 @@ pub fn run() {
             // DEV-443: 개인 형광펜
             commands::list_highlights,
             commands::add_highlight,
+            commands::edit_highlights,
             commands::remove_highlight,
             commands::list_quest_dependencies,
             commands::list_quest_history,

@@ -148,6 +148,12 @@ pub const CATALOG: &[Entry] = &[
         Status::Excluded("위 add_highlight 와 같은 이유 — 개인 표시."),
     ),
     e(
+        "edit_highlights",
+        Status::Excluded(
+            "위 add_highlight 와 같은 이유 — 개인 표시(겹친 것 합치기 · 가운데만 지우기).",
+        ),
+    ),
+    e(
         "list_highlights",
         Status::Excluded("읽기다 — 바뀌는 것이 없다."),
     ),

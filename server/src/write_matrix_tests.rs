@@ -593,6 +593,12 @@ fn cases() -> Vec<Case> {
             Some(hl()),
         ),
         case(
+            "highlight edit",
+            "POST",
+            "/api/highlights/edit?target=quest:DEV-001",
+            Some(json!({ "remove": [], "add": [hl()] })),
+        ),
+        case(
             "highlight remove",
             "DELETE",
             "/api/highlights/$PRE_ID?target=quest:DEV-001",

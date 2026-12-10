@@ -94,13 +94,8 @@ pub async fn list_highlights(store: &Store, target: &str) -> AppResult<Vec<Highl
     Ok(all.get(target).cloned().unwrap_or_default())
 }
 
-/// 칠한다.
-pub async fn add_highlight(
-    store: &Store,
-    target: &str,
-    body: NewHighlight,
-) -> AppResult<Highlight> {
-    check_target(target)?;
+/// 받은 형광펜을 따져 보고 저장할 모양으로 — 앞뒤 글자는 자른다.
+fn checked(body: NewHighlight) -> AppResult<Highlight> {
     check_part(&body.part)?;
     if body.exact.trim().is_empty() {
         return Err(AppError::BadRequest(crate::tf!(
@@ -114,19 +109,71 @@ pub async fn add_highlight(
             "a highlight can be at most {MAX_EXACT} characters"
         )));
     }
-    let _g = store.lock_docs(&[DocKey::single("highlights")]).await?;
-    let mut all = file::read(&store.paths).map_err(AppError::Internal)?;
-    let h = Highlight {
+    Ok(Highlight {
         id: new_id(),
         part: body.part,
         exact: body.exact,
         prefix: clip_prefix(&body.prefix),
         suffix: clip_suffix(&body.suffix),
         created_at: crate::time::now_local_iso8601(),
-    };
-    all.entry(target.to_string()).or_default().push(h.clone());
+    })
+}
+
+/// 칠한다.
+pub async fn add_highlight(
+    store: &Store,
+    target: &str,
+    body: NewHighlight,
+) -> AppResult<Highlight> {
+    let mut added = edit_highlights(
+        store,
+        target,
+        EditHighlights {
+            remove: Vec::new(),
+            add: vec![body],
+        },
+    )
+    .await?;
+    Ok(added.remove(0))
+}
+
+/// BUG-412 · DEV-499: 지우기와 칠하기를 **한 번에** — 겹친 형광펜을 하나로 합치거나(옛것들을 지우고 합친
+/// 것을 칠한다), 가운데만 지울 때(옛것을 지우고 남은 앞뒤를 칠한다) 쓴다. 따로 보내면 사이에 끊겼을 때
+/// 지우기만 되고 칠하기는 안 된 반쪽이 남는다. 자리 계산은 글자를 가진 쪽(화면 · CLI)이 한다.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct EditHighlights {
+    /// 지울 형광펜 id. 없는 id 는 건너뛴다 — 다른 창에서 먼저 지웠을 수 있다.
+    #[serde(default)]
+    pub remove: Vec<String>,
+    #[serde(default)]
+    pub add: Vec<NewHighlight>,
+}
+
+/// 지우고 칠한다 — 칠한 것들을 돌려준다(보낸 순서대로). 하나라도 틀리면 아무것도 바꾸지 않는다.
+pub async fn edit_highlights(
+    store: &Store,
+    target: &str,
+    edit: EditHighlights,
+) -> AppResult<Vec<Highlight>> {
+    check_target(target)?;
+    let added = edit
+        .add
+        .into_iter()
+        .map(checked)
+        .collect::<AppResult<Vec<_>>>()?;
+    if edit.remove.is_empty() && added.is_empty() {
+        return Ok(added);
+    }
+    let _g = store.lock_docs(&[DocKey::single("highlights")]).await?;
+    let mut all = file::read(&store.paths).map_err(AppError::Internal)?;
+    let list = all.entry(target.to_string()).or_default();
+    list.retain(|h| !edit.remove.contains(&h.id));
+    list.extend(added.iter().cloned());
+    if list.is_empty() {
+        all.remove(target);
+    }
     file::write(&store.paths, &all).map_err(AppError::Internal)?;
-    Ok(h)
+    Ok(added)
 }
 
 /// 지운다. 없던 것이면 `false` — 다른 창에서 먼저 지웠을 수 있으니 오류로 보지 않는다.
@@ -249,6 +296,66 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    /// BUG-412: 지우기와 칠하기가 한 번에 — 틀린 것이 섞이면 아무것도 바뀌지 않는다.
+    #[tokio::test]
+    async fn edit_removes_and_adds_at_once() {
+        let dir = fresh_tmp();
+        let store = open(&dir).await;
+        let t = "quest:DEV-001";
+        let a = add_highlight(&store, t, mark("body", "가나"))
+            .await
+            .unwrap();
+        let b = add_highlight(&store, t, mark("body", "나다"))
+            .await
+            .unwrap();
+
+        let bad = edit_highlights(
+            &store,
+            t,
+            EditHighlights {
+                remove: vec![a.id.clone(), b.id.clone()],
+                add: vec![mark("body", "가나다"), mark("head", "x")],
+            },
+        )
+        .await;
+        assert!(bad.is_err());
+        assert_eq!(
+            list_highlights(&store, t).await.unwrap().len(),
+            2,
+            "반쪽만 바뀌었다"
+        );
+
+        let got = edit_highlights(
+            &store,
+            t,
+            EditHighlights {
+                remove: vec![a.id.clone(), b.id.clone(), "없는것".into()],
+                add: vec![mark("body", "가나다")],
+            },
+        )
+        .await
+        .unwrap();
+        let now = list_highlights(&store, t).await.unwrap();
+        assert_eq!(now.len(), 1);
+        assert_eq!(
+            (now[0].id.as_str(), now[0].exact.as_str()),
+            (got[0].id.as_str(), "가나다")
+        );
+
+        // 다 지우면 대상 자체가 파일에서 빠진다.
+        edit_highlights(
+            &store,
+            t,
+            EditHighlights {
+                remove: vec![got[0].id.clone()],
+                add: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        assert!(list_highlights(&store, t).await.unwrap().is_empty());
     }
 
     #[tokio::test]

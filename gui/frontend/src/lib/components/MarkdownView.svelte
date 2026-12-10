@@ -15,10 +15,11 @@
 	import { tick } from 'svelte';
 	// DEV-443: 개인 형광펜 — 읽는 화면에서 칠한다. 본문은 안 건드린다.
 	import { locale, t } from '$lib/stores/locale';
-	import { highlightsOf, addHighlight, removeHighlight } from '$lib/stores/highlights';
+	import { highlightsOf, editHighlights } from '$lib/stores/highlights';
 	import type { Highlight } from '$lib/api/highlights';
-	import { collectText, rangeOffsets, quoteAt, findQuote, rangeAt } from '$lib/utils/text-quote';
+	import { collectText, rangeOffsets, offsetOf, findQuote, rangeAt } from '$lib/utils/text-quote';
 	import { canPaint, paintRanges, clearRanges } from '$lib/utils/highlight-paint';
+	import { planAdd, coverage, marksAt } from '$lib/utils/highlight-plan';
 	import { showToast } from '$lib/stores/toast';
 	// DEV-111: mermaid 다이어그램 렌더링 — lazy import (~700KB), 블록 있을 때만.
 	// BUG-121: `theme`(ThemeChoice) 대신 `effectiveTheme` 구독 — system 모드에서
@@ -279,14 +280,14 @@
 	const paintOwner = Symbol('md-highlights');
 	/** 이 글(부분)의 형광펜. */
 	let marks = $state<Highlight[]>([]);
-	/** 칠한 자리 — 누른 곳이 어느 형광펜인지 가릴 때 쓴다. */
-	let placed: { h: Highlight; range: Range }[] = [];
+	/** 칠한 자리 — 누른 곳이 어느 형광펜인지 가리고(BUG-412) 겹친 것을 합칠 때 쓴다. */
+	let placed: { h: Highlight; range: Range; s: number; e: number }[] = [];
 	/** 글이 바뀌어 못 찾은 형광펜 — 말없이 버리지 않고 알린다. */
 	let missing = $state<Highlight[]>([]);
 	/** 글을 고르면 뜨는 [형광펜] 버튼. */
 	let addAt = $state<{ x: number; y: number; s: number; e: number } | null>(null);
-	/** 칠한 곳을 누르면 뜨는 [지우기]. */
-	let removeAt = $state<{ x: number; y: number; h: Highlight } | null>(null);
+	/** 칠한 곳을 누르면 뜨는 [지우기] — 그 자리에 든 형광펜 모두(예전에 겹쳐 둔 것까지). */
+	let removeAt = $state<{ x: number; y: number; ids: string[] } | null>(null);
 
 	$effect(() => {
 		if (!hlOn || !hlTarget) {
@@ -318,7 +319,7 @@
 		for (const h of marks) {
 			const at = findQuote(map.text, h);
 			const r = at && rangeAt(map, at[0], at[1]);
-			if (r) found.push({ h, range: r });
+			if (at && r) found.push({ h, range: r, s: at[0], e: at[1] });
 			else lost.push(h);
 		}
 		placed = found;
@@ -352,7 +353,8 @@
 			}
 			const map = collectText(container);
 			const at = rangeOffsets(map, range);
-			if (!at || !map.text.slice(at[0], at[1]).trim()) {
+			// BUG-412: 이미 다 칠한 곳이면 [형광펜] 을 띄우지 않는다 — 또 칠하면 겹쳐 쌓였다.
+			if (!at || !coverage(map.text, at[0], at[1], spans()).unpainted) {
 				addAt = null;
 				return;
 			}
@@ -363,35 +365,48 @@
 		}, 0);
 	}
 
+	/** 칠한 자리 — 글자 위치로. */
+	function spans() {
+		return placed.map((p) => ({ id: p.h.id, s: p.s, e: p.e }));
+	}
+
 	async function doAdd() {
 		const at = addAt;
 		if (!at || !container || !hlTarget || !hlPart) return;
 		addAt = null;
 		const map = collectText(container);
+		// BUG-412: 겹치거나 맞닿은 형광펜은 하나로 합친다 — 옛것을 지우고 합친 것을 칠한다(한 번에).
+		const plan = planAdd(map.text, at.s, at.e, spans());
+		const part = hlPart;
 		try {
-			await addHighlight(hlTarget, { part: hlPart, ...quoteAt(map.text, at.s, at.e) });
+			if (plan) {
+				await editHighlights(hlTarget, {
+					remove: plan.remove,
+					add: plan.add.map((q) => ({ part, ...q }))
+				});
+			}
 			window.getSelection()?.removeAllRanges();
 		} catch (e) {
 			showToast(e instanceof Error ? e.message : t('hl.failed', $locale), 'error');
 		}
 	}
 
-	async function doRemove(h: Highlight) {
+	async function doRemove(ids: string[]) {
 		removeAt = null;
-		if (!hlTarget) return;
+		if (!hlTarget || ids.length === 0) return;
 		try {
-			await removeHighlight(hlTarget, h.id);
+			await editHighlights(hlTarget, { remove: ids, add: [] });
 		} catch (e) {
 			showToast(e instanceof Error ? e.message : t('hl.failed', $locale), 'error');
 		}
 	}
 
 	async function removeMissing() {
-		for (const h of [...missing]) await doRemove(h);
+		await doRemove(missing.map((h) => h.id));
 	}
 
-	/** 누른 곳이 칠한 자리면 그 형광펜. */
-	function markAtPoint(x: number, y: number): Highlight | null {
+	/** 누른 곳이 칠한 자리면 그 자리의 형광펜들(BUG-412: 예전에 겹쳐 둔 것까지). 없으면 `null`. */
+	function markAtPoint(x: number, y: number): string[] | null {
 		type CaretDoc = Document & {
 			caretRangeFromPoint?: (x: number, y: number) => Range | null;
 			caretPositionFromPoint?: (
@@ -413,15 +428,13 @@
 				offset = p.offset;
 			}
 		}
-		if (!node) return null;
-		for (const p of placed) {
-			try {
-				if (p.range.isPointInRange(node, offset)) return p.h;
-			} catch {
-				/* 다른 문서의 노드 — 건너뛴다. */
-			}
-		}
-		return null;
+		if (!node || !container) return null;
+		const at = offsetOf(collectText(container), node, offset);
+		if (at == null) return null;
+		// 글자 사이를 누른 것 — 누른 쪽 글자로 본다(앞 글자 끝이면 그 글자).
+		const ids = marksAt(at, spans());
+		const ids2 = ids.length ? ids : marksAt(at - 1, spans());
+		return ids2.length ? ids2 : null;
 	}
 
 	function onMarkClick(e: MouseEvent) {
@@ -430,9 +443,9 @@
 		if ((e.target as HTMLElement).closest?.('a')) return;
 		const sel = window.getSelection();
 		if (sel && !sel.isCollapsed) return; // 고르는 중이다.
-		const h = markAtPoint(e.clientX, e.clientY);
-		removeAt = h ? { x: e.clientX, y: e.clientY, h } : null;
-		if (h) addAt = null;
+		const ids = markAtPoint(e.clientX, e.clientY);
+		removeAt = ids ? { x: e.clientX, y: e.clientY, ids } : null;
+		if (ids) addAt = null;
 	}
 
 	/**
@@ -442,12 +455,12 @@
 	 */
 	function onMarkContext(e: MouseEvent) {
 		if (!hlOn || placed.length === 0) return;
-		const h = markAtPoint(e.clientX, e.clientY);
-		if (!h) return;
+		const ids = markAtPoint(e.clientX, e.clientY);
+		if (!ids) return;
 		// 우클릭이 고른 단어는 버린다 — 남겨 두면 다음 클릭이 '고르는 중' 으로 읽힌다.
 		window.getSelection()?.removeAllRanges();
 		addAt = null;
-		removeAt = { x: e.clientX, y: e.clientY, h };
+		removeAt = { x: e.clientX, y: e.clientY, ids };
 	}
 	/** 브라우저로 볼 때는 우클릭 메뉴가 살아 있다 — 칠한 곳에서는 [지우기] 와 겹치지 않게 막는다. */
 	function onContextMenu(e: MouseEvent) {
@@ -696,9 +709,9 @@
 	</div>
 {/if}
 {#if removeAt}
-	{@const target = removeAt.h}
+	{@const ids = removeAt.ids}
 	<div class="hl-pop" style:left="{removeAt.x}px" style:top="{removeAt.y}px">
-		<button type="button" class="hl-pop-btn" onclick={() => doRemove(target)}>
+		<button type="button" class="hl-pop-btn" onclick={() => doRemove(ids)}>
 			{t('hl.remove', $locale)}
 		</button>
 	</div>

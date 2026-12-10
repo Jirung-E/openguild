@@ -2345,6 +2345,18 @@ pub async fn add_highlight(
         .map_err(err)
 }
 
+/// BUG-412 · DEV-499: 서버의 `POST /api/highlights/edit` 와 짝.
+#[tauri::command]
+pub async fn edit_highlights(
+    store: State<'_, Store>,
+    target: String,
+    body: openguild_core::ops::highlights::EditHighlights,
+) -> Result<Vec<openguild_core::repo::highlights::Highlight>, String> {
+    openguild_core::ops::highlights::edit_highlights(&store, &target, body)
+        .await
+        .map_err(err)
+}
+
 #[tauri::command]
 pub async fn remove_highlight(
     store: State<'_, Store>,

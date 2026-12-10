@@ -392,6 +392,7 @@ pub fn create_router(store: Store) -> Router {
             "/api/highlights",
             get(highlights::list).post(highlights::add),
         )
+        .route("/api/highlights/edit", post(highlights::edit))
         .route("/api/highlights/{id}", delete(highlights::remove))
         .route("/api/deleted-quests", get(quests::list_deleted_quests))
         // campaigns (DEV-011)

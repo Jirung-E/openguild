@@ -545,6 +545,10 @@ function routeToInvoke(req: ApiCall): { cmd: string; args: Record<string, unknow
 		if (method === 'GET') return { cmd: 'list_highlights', args: { target } };
 		if (method === 'POST') return { cmd: 'add_highlight', args: { target, body } };
 	}
+	// BUG-412 · DEV-499: 지우기와 칠하기를 한 번에.
+	if (method === 'POST' && pathOnly === '/api/highlights/edit') {
+		return { cmd: 'edit_highlights', args: { target: query.get('target') ?? '', body } };
+	}
 	if (method === 'DELETE' && parts[1] === 'highlights' && parts.length === 3) {
 		return {
 			cmd: 'remove_highlight',

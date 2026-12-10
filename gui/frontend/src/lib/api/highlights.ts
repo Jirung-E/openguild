@@ -19,12 +19,20 @@ export interface NewHighlight {
 	suffix: string;
 }
 
+/** BUG-412 · DEV-499: 지우기와 칠하기를 한 번에 — 겹친 것 합치기 · 가운데만 지우기. */
+export interface EditHighlights {
+	remove: string[];
+	add: NewHighlight[];
+}
+
 const q = (target: string) => `?target=${encodeURIComponent(target)}`;
 
 export const highlightsApi = {
 	list: (target: string) => api.get<Highlight[]>(`/api/highlights${q(target)}`),
 	add: (target: string, body: NewHighlight) =>
 		api.post<Highlight>(`/api/highlights${q(target)}`, body),
+	edit: (target: string, body: EditHighlights) =>
+		api.post<Highlight[]>(`/api/highlights/edit${q(target)}`, body),
 	remove: (target: string, id: string) =>
 		api.delete<{ removed: boolean }>(`/api/highlights/${encodeURIComponent(id)}${q(target)}`)
 };

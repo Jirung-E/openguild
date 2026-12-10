@@ -3822,6 +3822,19 @@ async fn test_highlights_add_list_remove() {
     assert_eq!(got[0]["exact"], "중요");
     assert_eq!(got[0]["part"], "body");
 
+    // BUG-412: 지우기와 칠하기를 한 번에 — 겹친 것을 합칠 때.
+    let (status, added) = post(
+        app.clone(),
+        &format!("/api/highlights/edit?{t}"),
+        json!({ "remove": [id], "add": [{ "part": "body", "exact": "중요한", "prefix": "앞", "suffix": "" }] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let id = added[0]["id"].as_str().unwrap().to_string();
+    let (_, got) = get(app.clone(), &format!("/api/highlights?{t}")).await;
+    assert_eq!(got.as_array().unwrap().len(), 1);
+    assert_eq!(got[0]["exact"], "중요한");
+
     let status = delete(app.clone(), &format!("/api/highlights/{id}?{t}")).await;
     assert_eq!(status, StatusCode::OK);
     let (_, got) = get(app.clone(), &format!("/api/highlights?{t}")).await;

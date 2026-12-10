@@ -176,7 +176,8 @@ openguild quest highlight remove <slug> <highlight-id>
 The text must be what the reading view shows — no markdown (`**`, `[..](..)`,
 backticks), and `[[dev-1]]` reads as `DEV-1`. Spaces and line breaks are
 matched loosely. It must sit inside one paragraph; if it appears more than once
-the command says how many times — pick one with `--nth`.
+the command says how many times — pick one with `--nth`. A highlight that
+overlaps or touches an existing one is merged with it into one.
 
 ## Cross-links `[[…]]` — follow them, don't skip them
 

@@ -188,6 +188,7 @@ echo "TODO: foo 확인" | openguild quest memo set DEV-001
 # 형광펜 — 읽기 화면에서 칠한 곳. campaign · rule · library 도 같은 모양
 openguild quest highlight list DEV-001
 # 칠할 글은 화면에 보이는 글자 그대로(`**` 같은 기호 없이), 한 문단 안에서. 여러 번 나오면 --nth
+# 이미 칠한 곳과 겹치거나 맞닿으면 하나로 합친다
 openguild quest highlight add DEV-001 "칠할 글" [--part body|memo|comment:3] [--nth 2]
 openguild quest highlight remove DEV-001 <형광펜 id>
 

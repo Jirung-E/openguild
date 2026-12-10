@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use crate::error::AppResult;
 use openguild_core::Store;
-use openguild_core::ops::highlights::{self as ops, NewHighlight};
+use openguild_core::ops::highlights::{self as ops, EditHighlights, NewHighlight};
 use openguild_core::repo::highlights::Highlight;
 
 #[derive(Debug, Deserialize)]
@@ -33,6 +33,15 @@ pub async fn add(
     Json(body): Json<NewHighlight>,
 ) -> AppResult<Json<Highlight>> {
     Ok(Json(ops::add_highlight(&store, &q.target, body).await?))
+}
+
+/// BUG-412 · DEV-499: 지우기와 칠하기를 한 번에 — 겹친 것 합치기 · 가운데만 지우기.
+pub async fn edit(
+    State(store): State<Store>,
+    Query(q): Query<TargetQuery>,
+    Json(body): Json<EditHighlights>,
+) -> AppResult<Json<Vec<Highlight>>> {
+    Ok(Json(ops::edit_highlights(&store, &q.target, body).await?))
 }
 
 pub async fn remove(

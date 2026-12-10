@@ -303,6 +303,16 @@ describe('TauriTransport', () => {
 		const body = { part: 'body', exact: '글', prefix: '', suffix: '' };
 		await new TauriTransport().call({ method: 'POST', path: `/api/highlights?target=${t}`, body });
 		expect(mockInvoke).toHaveBeenCalledWith('add_highlight', { target: 'rule:코딩 규칙', body });
+		const edit = { remove: ['a'], add: [body] };
+		await new TauriTransport().call({
+			method: 'POST',
+			path: `/api/highlights/edit?target=${t}`,
+			body: edit
+		});
+		expect(mockInvoke).toHaveBeenCalledWith('edit_highlights', {
+			target: 'rule:코딩 규칙',
+			body: edit
+		});
 		await new TauriTransport().call({ method: 'DELETE', path: `/api/highlights/abc1?target=${t}` });
 		expect(mockInvoke).toHaveBeenCalledWith('remove_highlight', {
 			target: 'rule:코딩 규칙',

@@ -1,7 +1,12 @@
 // DEV-443: 개인 형광펜 — 대상마다 목록을 한 번만 받아 그 대상의 모든 글(본문 · 댓글 · 메모)이 나눠 쓴다.
 // 댓글이 서른 개면 서른 번 묻게 되므로, 대상 하나에 요청 하나다.
 import { writable, type Readable, type Writable } from 'svelte/store';
-import { highlightsApi, type Highlight, type NewHighlight } from '$lib/api/highlights';
+import {
+	highlightsApi,
+	type EditHighlights,
+	type Highlight,
+	type NewHighlight
+} from '$lib/api/highlights';
 
 interface Entry {
 	store: Writable<Highlight[]>;
@@ -54,4 +59,12 @@ export async function addHighlight(target: string, body: NewHighlight): Promise<
 export async function removeHighlight(target: string, id: string): Promise<void> {
 	await highlightsApi.remove(target, id);
 	entry(target).store.update((list) => list.filter((x) => x.id !== id));
+}
+
+/** BUG-412 · DEV-499: 지우기와 칠하기를 한 번에 — 겹친 것 합치기 · 가운데만 지우기. */
+export async function editHighlights(target: string, edit: EditHighlights): Promise<Highlight[]> {
+	const added = await highlightsApi.edit(target, edit);
+	const gone = new Set(edit.remove);
+	entry(target).store.update((list) => [...list.filter((x) => !gone.has(x.id)), ...added]);
+	return added;
 }
