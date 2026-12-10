@@ -429,6 +429,11 @@ pub async fn create_book(
     .await?;
 
     doc_history::record(store, DocKind::Book, &book_id, "create", None, None).await; // BUG-189
+    // DEV-501: 새 문서의 본문 cross-link 도 바로 색인한다 — 고칠 때만 했더니 만든 본문의 링크는 reindex
+    // 전까지 "이 문서를 참고하는 문서" 에 안 나왔다.
+    let _ =
+        crate::ops::backlinks::refresh_for(store, crate::repo::crosslink::DocKind::Book, &book_id)
+            .await;
     register_folders(store, &path).await?;
 
     let created = get_book(store, &book_id)

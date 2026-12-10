@@ -803,6 +803,10 @@ enum QuestCmd {
         #[command(subcommand)]
         sub: HighlightCmd,
     },
+    // DEV-501: 앱 · 서버의 "이 문서를 참고하는 문서" 와 같은 목록.
+    #[command(about = tf!("이 문서를 참고하는 문서 — 본문 · 댓글에 [[이 문서]] 를 적은 퀘스트 · 캠페인 · 규칙 · 도서관.",
+                          "Documents that reference this one — quests, campaigns, rules and library docs whose body or comments link to it with [[..]]."))]
+    Backlinks { id: String },
     // BUG-016: doc 에 quest_id prefix 누출 X.
     #[command(about = tf!("태그 — list / add / remove / set. frontmatter 가 진리원.", "Tags — list / add / remove / set. Frontmatter is the source of truth."))]
     Tag {
@@ -1290,6 +1294,10 @@ enum RulesCmd {
         #[command(subcommand)]
         sub: HighlightCmd,
     },
+    // DEV-501: 앱 · 서버의 "이 문서를 참고하는 문서" 와 같은 목록.
+    #[command(about = tf!("이 문서를 참고하는 문서 — 본문 · 댓글에 [[이 문서]] 를 적은 퀘스트 · 캠페인 · 규칙 · 도서관.",
+                          "Documents that reference this one — quests, campaigns, rules and library docs whose body or comments link to it with [[..]]."))]
+    Backlinks { id: String },
 }
 
 // ─────────────────────────── Library 서브명령 ───────────────────────────
@@ -1411,6 +1419,10 @@ enum LibraryCmd {
         #[command(subcommand)]
         sub: HighlightCmd,
     },
+    // DEV-501: 앱 · 서버의 "이 문서를 참고하는 문서" 와 같은 목록.
+    #[command(about = tf!("이 문서를 참고하는 문서 — 본문 · 댓글에 [[이 문서]] 를 적은 퀘스트 · 캠페인 · 규칙 · 도서관.",
+                          "Documents that reference this one — quests, campaigns, rules and library docs whose body or comments link to it with [[..]]."))]
+    Backlinks { id: String },
 }
 
 #[derive(Subcommand)]
@@ -1514,6 +1526,10 @@ enum CampaignCmd {
         #[command(subcommand)]
         sub: HighlightCmd,
     },
+    // DEV-501: 앱 · 서버의 "이 문서를 참고하는 문서" 와 같은 목록.
+    #[command(about = tf!("이 문서를 참고하는 문서 — 본문 · 댓글에 [[이 문서]] 를 적은 퀘스트 · 캠페인 · 규칙 · 도서관.",
+                          "Documents that reference this one — quests, campaigns, rules and library docs whose body or comments link to it with [[..]]."))]
+    Backlinks { id: String },
     #[command(about = tf!("새 캠페인 생성 (자동 C-NNN slug)", "Create a new campaign (auto C-NNN slug)"))]
     New {
         #[arg(long)]
@@ -4531,6 +4547,20 @@ impl Backend {
         }
     }
 
+    /// DEV-501: `kind` 은 quest · campaign · rule · book.
+    fn backlinks(
+        &self,
+        kind: &str,
+        id: &str,
+    ) -> Result<Vec<openguild_core::ops::backlinks::Backlink>> {
+        match self {
+            Backend::Http(c) => c.get(&format!("/api/backlinks/{kind}/{}", urlenc(id))),
+            Backend::Local(l) => Self::map_err(l.rt.block_on(
+                openguild_core::ops::backlinks::list_backlinks(&l.store.index_pool, kind, id),
+            )),
+        }
+    }
+
     fn highlight_list(
         &self,
         target: &str,
@@ -6053,6 +6083,38 @@ fn run_memo_cmd(c: &Backend, scope: CommentScope, sub: MemoCmd, json: bool) -> R
 }
 
 /// DEV-449: 형광펜 명령 공용 핸들러 — 퀘스트 · 캠페인 · 규칙 · 도서관.
+/// DEV-501: 이 문서를 참고하는 문서 — 앱의 "이 문서를 참고하는 문서" 와 같은 목록(색인 `doc_links`).
+fn run_backlinks(c: &Backend, scope: HighlightScope, id: &str, json: bool) -> Result<()> {
+    // 문서 이름을 푸는 일은 형광펜과 같다(번호 · slug · 이름 → 진짜 id).
+    let target = c.highlight_target(scope, id)?;
+    let (kind, doc) = target.split_once(':').unwrap_or(("", &target));
+    let kind = if kind == "library" { "book" } else { kind };
+    let list = c.backlinks(kind, doc)?;
+    if json {
+        json_println!(list);
+    } else if list.is_empty() {
+        println!(
+            "{}",
+            tf!("(참고하는 문서 없음)", "(no documents reference this)")
+        );
+    } else {
+        for b in &list {
+            let label = match b.kind.as_str() {
+                "quest" => tf!("퀘스트", "quest"),
+                "campaign" => tf!("캠페인", "campaign"),
+                "rule" => tf!("규칙", "rule"),
+                _ => tf!("도서관", "library"),
+            };
+            if b.title == b.id {
+                println!("{label}  {}", b.id);
+            } else {
+                println!("{label}  {}  {}", b.id, b.title);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn run_highlight_cmd(
     c: &Backend,
     scope: HighlightScope,
@@ -6351,6 +6413,7 @@ fn handle_campaign(c: &Backend, json: bool, sub: CampaignCmd) -> Result<()> {
         CampaignCmd::Comment { sub } => run_comment_cmd(c, CommentScope::Campaign, sub, json)?,
         CampaignCmd::Attach { sub } => run_attach_cmd(c, CommentScope::Campaign, sub, json)?,
         CampaignCmd::Memo { sub } => run_memo_cmd(c, CommentScope::Campaign, sub, json)?,
+        CampaignCmd::Backlinks { id } => run_backlinks(c, HighlightScope::Campaign, &id, json)?,
         CampaignCmd::Highlight { sub } => {
             run_highlight_cmd(c, HighlightScope::Campaign, sub, json)?
         }
@@ -10217,6 +10280,7 @@ fn handle_rules(c: &Backend, json: bool, sub: RulesCmd) -> Result<()> {
                 }
             }
         }
+        RulesCmd::Backlinks { id } => run_backlinks(c, HighlightScope::Rule, &id, json)?,
         RulesCmd::Highlight { sub } => run_highlight_cmd(c, HighlightScope::Rule, sub, json)?,
         RulesCmd::History { slug } => {
             let history = c.rule_history(&slug)?;
@@ -10420,6 +10484,7 @@ fn handle_library(c: &Backend, json: bool, sub: LibraryCmd) -> Result<()> {
                 println!("{}", tf!("-- {} 개 문서", "-- {} documents", out.len()));
             }
         }
+        LibraryCmd::Backlinks { id } => run_backlinks(c, HighlightScope::Library, &id, json)?,
         LibraryCmd::Highlight { sub } => run_highlight_cmd(c, HighlightScope::Library, sub, json)?,
         LibraryCmd::History { id } => {
             let history = c.library_history(&id)?;
@@ -11865,6 +11930,7 @@ fn handle_quest(c: &Backend, json: bool, sub: QuestCmd) -> Result<()> {
         QuestCmd::Comment { sub } => run_comment_cmd(c, CommentScope::Quest, sub, json)?,
         QuestCmd::Attach { sub } => run_attach_cmd(c, CommentScope::Quest, sub, json)?,
         QuestCmd::Memo { sub } => run_memo_cmd(c, CommentScope::Quest, sub, json)?,
+        QuestCmd::Backlinks { id } => run_backlinks(c, HighlightScope::Quest, &id, json)?,
         QuestCmd::Highlight { sub } => run_highlight_cmd(c, HighlightScope::Quest, sub, json)?,
         QuestCmd::Tag { sub } => match sub {
             TagCmd::List { slug } => {
@@ -14792,6 +14858,50 @@ scope = ["gui"]
             ["굵은 글과 DEV-1"],
             "겹친 둘이 하나로 합쳐지지 않았다"
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DEV-501: 이 문서를 참고하는 문서 — 만들 때 적은 본문의 링크도 reindex 없이 바로 나온다.
+    #[test]
+    fn backlinks_list_documents_linking_here_right_after_create() {
+        let dir = fresh_tmp("backlinks");
+        init_guild_at(&dir, Some("backlinks".into())).unwrap();
+        let c = local_backend(&dir);
+        let Backend::Local(l) = &c else {
+            unreachable!()
+        };
+        let new = |title: &str, body: Option<String>| {
+            l.rt.block_on(openguild_core::ops::quests::create_quest(
+                &l.store,
+                openguild_core::models::CreateQuestRequest {
+                    quest_type_id: 1,
+                    title: title.into(),
+                    description: body,
+                    status_slug: "open".into(),
+                    urgency: Some(3),
+                    parent_quest_id: None,
+                },
+            ))
+            .unwrap()
+        };
+        let a = new("대상", None);
+        let b = new(
+            "참고하는 쪽",
+            Some(format!("[[{}]] 을 본다\n", a.quest_id.to_lowercase())),
+        );
+
+        let got = c.backlinks("quest", &a.quest_id).unwrap();
+        assert_eq!(
+            got.iter()
+                .map(|x| (x.kind.as_str(), x.id.as_str(), x.title.as_str()))
+                .collect::<Vec<_>>(),
+            [("quest", b.quest_id.as_str(), "참고하는 쪽")],
+            "만들 때 적은 링크가 안 나왔다"
+        );
+        assert!(c.backlinks("quest", &b.quest_id).unwrap().is_empty());
+        run_backlinks(&c, HighlightScope::Quest, &a.quest_id, false).unwrap();
+        assert!(run_backlinks(&c, HighlightScope::Quest, "NOPE-9", false).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

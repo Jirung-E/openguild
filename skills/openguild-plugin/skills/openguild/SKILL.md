@@ -207,6 +207,14 @@ a to-be-created item, that's fine.
 than pasting its content into a quest description, and cross-link related
 quests so the next reader (human or agent) can follow the trail.
 
+**The other direction** — which documents link *to* this one (body or comments):
+
+```bash
+openguild quest backlinks DEV-001      # also: campaign / rule / library backlinks <id>
+```
+
+Check it before changing or closing a document others depend on.
+
 ## Everyday commands
 
 ```bash

@@ -3,13 +3,13 @@
 //! 색인은 reindex 가 만든다(`doc_links`, 6e 단계). 여기서는 읽기만 한다 —
 //! [`BOOK-001`] 불변식대로 DB → 파일 역류는 없다.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use crate::error::AppResult;
 
 /// backlink 한 건 — 참조하는 쪽 문서.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Backlink {
     /// 'quest' | 'campaign' | 'rule' | 'book'
     pub kind: String,

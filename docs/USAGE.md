@@ -192,6 +192,9 @@ openguild quest highlight list DEV-001
 openguild quest highlight add DEV-001 "칠할 글" [--part body|memo|comment:3] [--nth 2]
 openguild quest highlight remove DEV-001 <형광펜 id>
 
+# 이 문서를 참고하는 문서 — 본문 · 댓글에 [[DEV-001]] 을 적은 문서. campaign · rule · library 도 같은 모양
+openguild quest backlinks DEV-001
+
 # 길드 규칙 (top-level 은 `rule` 단수형만, 복수형 alias 없음)
 openguild rule list
 echo "내용" | openguild rule new branch-policy

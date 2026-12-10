@@ -375,6 +375,15 @@ pub async fn create_quest(store: &Store, mut body: CreateQuestRequest) -> AppRes
         write_quest_file(store, &parent, false).await?;
     }
 
+    // DEV-501: 새 문서의 본문 cross-link 도 바로 색인한다 — 고칠 때만 했더니 만든 본문의 링크는 reindex
+    // 전까지 "이 문서를 참고하는 문서" 에 안 나왔다.
+    let _ = crate::ops::backlinks::refresh_for(
+        store,
+        crate::repo::crosslink::DocKind::Quest,
+        &quest.quest_id,
+    )
+    .await;
+
     // DEV-374: 성공한 뒤에만 낸다. journal 은 위에서 **의도**를 먼저 적었지만
     // 이벤트는 일어난 일만 실어야 한다.
     store.emit_post(

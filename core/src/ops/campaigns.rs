@@ -129,6 +129,14 @@ pub async fn create_campaign(store: &Store, body: CreateCampaignRequest) -> AppR
         Ok(false) => {}
         Err(e) => tracing::warn!("캠페인 카운터 파일 갱신 실패: {e:#}"),
     }
+    // DEV-501: 새 문서의 본문 cross-link 도 바로 색인한다 — 고칠 때만 했더니 만든 본문의 링크는 reindex
+    // 전까지 "이 문서를 참고하는 문서" 에 안 나왔다.
+    let _ = crate::ops::backlinks::refresh_for(
+        store,
+        crate::repo::crosslink::DocKind::Campaign,
+        &camp.campaign_slug,
+    )
+    .await;
     // DEV-388: DB 와 파일이 다 쓰인 **뒤에만** 낸다. journal 은 위에서 의도를
     // 먼저 적지만 이벤트는 일어난 일만 싣는다.
     store.emit_post(
