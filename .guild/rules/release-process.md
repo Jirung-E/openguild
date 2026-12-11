@@ -1,7 +1,7 @@
 +++
 created_at = "2026-06-23T01:30:44+09:00"
-updated_at = "2026-11-23T00:13:08+09:00"
-version = 10
+updated_at = "2026-12-11T12:28:23+09:00"
+version = 11
 +++
 # 릴리즈 패키지 절차
 
@@ -108,6 +108,8 @@ version = 10
 - `gui/frontend/package.json`
 - `skills/openguild-plugin/.claude-plugin/plugin.json` — **`-beta` 를 뗀 값**
   (앱이 `0.5.2-beta` 면 여기는 `0.5.2`).
+- `README.md` 의 상태 줄 두 곳 — 영어 `**Status: Beta X.Y.Z**` · 한국어 `**상태: Beta X.Y.Z**` (`-beta` 없이).
+  0.6.1 때 여기가 0.6.0 에 머물러 "0.6.1 인데 0.6.0 이라고 되어 있다" 는 말을 들었다.
 
 **tauri-cli 는 `release.yml` 에 버전을 고정한다** — `Cargo.lock` 의 tauri 크레이트와 같은 2.x 로. 함께 올리고,
 `release` 워크플로 수동 실행으로 세 플랫폼을 확인한다. 윈도우 설치본은 자체 `installer.nsi` 템플릿을 쓰므로 CLI 를
