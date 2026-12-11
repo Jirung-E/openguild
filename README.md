@@ -1,7 +1,7 @@
 # openguild
 A project issue tracker.
 
-> **Status: Beta 0.6.0** — Roadmap lives in the guild — `openguild campaign list`.
+> **Status: Beta 0.6.2** — Roadmap lives in the guild — `openguild campaign list`.
 
 ## Terminology
 | Term | Description |
@@ -208,7 +208,7 @@ doesn't use that table.
 # openguild
 프로젝트 이슈 트래커.
 
-> **상태: Beta 0.6.0** — 로드맵은 길드에 있다 — `openguild campaign list`.
+> **상태: Beta 0.6.2** — 로드맵은 길드에 있다 — `openguild campaign list`.
 
 ## 용어 설명
 | 용어 | 설명 |
