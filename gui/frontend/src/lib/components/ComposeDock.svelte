@@ -639,6 +639,13 @@
 		background: none;
 		padding: 0;
 	}
+	/* BUG-408: 넓게 볼 때도 댓글 · 답글 폼의 틀은 걷는다 — 카드가 이미 감싸고 있고, 폼마다 위쪽 여백이 달라
+	   손잡이 위 간격이 답글 11px · 댓글 15px 로 어긋났다. */
+	.dock-box.docked > :global(.new-form),
+	.dock-box.docked > :global(.reply-form) {
+		border: none;
+		padding: 0;
+	}
 	/* BUG-323: 팝업일 때 손잡이는 **위쪽**이다 — 상자가 화면 바닥에 붙어 있어서 아래
 	   손잡이로는 손과 반대로 자란다(admin). 위로 올리면 손 가는 대로 커진다. */
 	.dock-box.docked :global(.size-grip) {

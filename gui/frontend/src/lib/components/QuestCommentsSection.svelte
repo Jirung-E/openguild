@@ -1426,47 +1426,50 @@
 			{/if}
 		</div>
 		{#if editingId === e.id}
-			{#if editRich}
-				<MarkdownEditor
-					bind:value={editBody}
-					onError={(m) => (editError = m)}
-					mediaOnly
-					autofocus="end"
-					minHeightRem={4}
-					bind:height={editH}
-					persistHeight={false}
-					defaultHeight={200}
-				/>
-			{:else}
-				<textarea
-					use:focusOnMount
-					use:tabInsert
-					use:textareaAttach={{
-						onError: (m) => (editError = `${t('campaign.attachFailed', $locale)}: ${m}`),
-						mediaOnly: true
-					}}
-					class="input body-input"
-					bind:this={editBodyEl}
-					style:height={editH ? `${editH}px` : undefined}
-					bind:value={editBody}
-					oninput={onWikiInput}
-					onkeyup={onWikiInput}
-					onclick={onWikiInput}
-					onkeydowncapture={onWikiKeydown}
-					rows="4"
-					placeholder={t('comment.bodyMarkdown', $locale)}
-				></textarea>
-				<OverlayScrollbar target={editBodyEl ?? null} />
-				<SizeGrip target={editBodyEl} />
-			{/if}
-			{#if editError}<p class="state err">{editError}</p>{/if}
-			<div class="actions">
-				<ActionButtons
-					label={editSaving ? t('common.saving', $locale) : t('common.save', $locale)}
-					busy={editSaving}
-					onconfirm={() => saveEdit(e.id)}
-					oncancel={cancelEdit}
-				/>
+			<!-- BUG-408: 새 댓글 · 답글 칸과 같은 묶음 — 없으면 입력칸이 글자처럼 줄에 놓여 손잡이 위아래가 벌어진다. -->
+			<div class="edit-form">
+				{#if editRich}
+					<MarkdownEditor
+						bind:value={editBody}
+						onError={(m) => (editError = m)}
+						mediaOnly
+						autofocus="end"
+						minHeightRem={4}
+						bind:height={editH}
+						persistHeight={false}
+						defaultHeight={200}
+					/>
+				{:else}
+					<textarea
+						use:focusOnMount
+						use:tabInsert
+						use:textareaAttach={{
+							onError: (m) => (editError = `${t('campaign.attachFailed', $locale)}: ${m}`),
+							mediaOnly: true
+						}}
+						class="input body-input"
+						bind:this={editBodyEl}
+						style:height={editH ? `${editH}px` : undefined}
+						bind:value={editBody}
+						oninput={onWikiInput}
+						onkeyup={onWikiInput}
+						onclick={onWikiInput}
+						onkeydowncapture={onWikiKeydown}
+						rows="4"
+						placeholder={t('comment.bodyMarkdown', $locale)}
+					></textarea>
+					<OverlayScrollbar target={editBodyEl ?? null} />
+					<SizeGrip target={editBodyEl} />
+				{/if}
+				{#if editError}<p class="state err">{editError}</p>{/if}
+				<div class="actions">
+					<ActionButtons
+						label={editSaving ? t('common.saving', $locale) : t('common.save', $locale)}
+						busy={editSaving}
+						onconfirm={() => saveEdit(e.id)}
+						oncancel={cancelEdit}
+					/>
+				</div>
 			</div>
 		{:else if bodyShut(e.id)}
 			<!-- DEV-129: 접힌 본문 — 1줄 미리보기, 클릭으로 펼침.
@@ -2522,6 +2525,11 @@
 	.new-form {
 		border-top: var(--bw) dashed var(--bg-subtle);
 		padding-top: var(--sp-12);
+		display: flex;
+		flex-direction: column;
+		gap: var(--sp-6);
+	}
+	.edit-form {
 		display: flex;
 		flex-direction: column;
 		gap: var(--sp-6);
