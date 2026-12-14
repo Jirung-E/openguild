@@ -13,6 +13,8 @@
 	import DOMPurify, { type Config as PurifyConfig } from 'dompurify';
 	import { ALLOWED_URI_REGEXP } from '$lib/utils/link-scheme';
 	import { tick } from 'svelte';
+	import { get } from 'svelte/store';
+	import { commentJump, pageCommentDoc, pageCommentIds } from '$lib/stores/findQuery';
 	// DEV-443: 개인 형광펜 — 읽는 화면에서 칠한다. 본문은 안 건드린다.
 	import { locale, t } from '$lib/stores/locale';
 	import { highlightsOf, editHighlights } from '$lib/stores/highlights';
@@ -51,8 +53,16 @@
 		source,
 		linkPreview = true,
 		hlTarget = undefined,
-		hlPart = undefined
-	}: { source: string; linkPreview?: boolean; hlTarget?: string; hlPart?: string } = $props();
+		hlPart = undefined,
+		here = hlTarget
+	}: {
+		source: string;
+		linkPreview?: boolean;
+		hlTarget?: string;
+		hlPart?: string;
+		/** DEV-502: 이 글이 실린 문서(`quest:DEV-001` 모양) — `[[#3]]` 이 가리키는 곳. */
+		here?: string;
+	} = $props();
 
 	// DEV-256: 크로스링크 호버 미리보기 — 실재하는 링크(a.xlink, missing 제외)에
 	// 마우스를 잠시(280ms) 올리면 검색 팔레트식 미리보기 팝업을 앵커 근처에
@@ -65,6 +75,7 @@
 		slug?: string;
 		title: string;
 		href: string;
+		comment?: string;
 		anchorRect: { left: number; right: number; top: number; bottom: number };
 	};
 	let PopupComp = $state<typeof import('./LinkPreviewPopup.svelte').default | null>(null);
@@ -98,6 +109,7 @@
 				slug: a.dataset.xslug,
 				title: a.dataset.xtitle ?? '',
 				href: a.getAttribute('href') ?? '#',
+				comment: a.dataset.xcomment,
 				anchorRect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
 			};
 		}, 280);
@@ -125,6 +137,16 @@
 		}
 		cancelClose();
 		hoverTarget = null;
+		// DEV-502: 지금 보는 문서의 댓글이면 페이지를 다시 열지 않고 그 댓글로 간다. 새 탭으로 여는 누름은 그대로.
+		if (a.dataset.xcomment && isPageDoc(a) && e.button === 0) {
+			if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+			e.preventDefault();
+			commentJump.set({ id: Number(a.dataset.xcomment) });
+		}
+	}
+	/** DEV-502: 이 링크의 문서가 지금 페이지의 문서인가. */
+	function isPageDoc(a: HTMLAnchorElement): boolean {
+		return get(pageCommentDoc) === `${a.dataset.xkind}:${a.dataset.xid}`.toLowerCase();
 	}
 	$effect(() => () => {
 		// 언마운트 시 타이머 정리.
@@ -691,11 +713,17 @@
 	// 남겨두고, 재실행 시 기존 anchor 들을 다시 resolve 해 갱신한다(reindex 후
 	// 존재→미존재 전환도 같은 경로로 반영).
 	function applyRefToAnchor(a: HTMLAnchorElement, rawToken: string) {
-		const resolved = resolveCrossLinkToken(rawToken);
-		const ref = resolved.ref;
+		const resolved = resolveCrossLinkToken(rawToken, here);
+		const { comment } = resolved;
 		const rawId = resolved.id;
 		const id = rawId.toUpperCase();
 		const kind = resolved.kind ?? guessKindByShape(id);
+		// DEV-502: 지금 보는 문서는 댓글 번호를 다 안다 — 없는 번호면 없는 링크다. 다른 문서는 문서가 있는지만 본다.
+		const noComment =
+			comment !== undefined &&
+			get(pageCommentDoc) === `${kind}:${id}`.toLowerCase() &&
+			!get(pageCommentIds).has(Number(comment));
+		const ref = noComment ? null : resolved.ref;
 		// BUG-282: **없는 것은 링크가 아니다.** 예전엔 존재 여부와 무관하게 href 를
 		// 붙였다 — 빨갛게 칠하고 "존재하지 않는 …" 툴팁까지 띄우면서 누르면
 		// 그대로 이동했다(지워진 도서관 문서를 누르면 도서관 페이지로 튕겨
@@ -706,16 +734,22 @@
 		// 없다. 나중에 인덱스가 채워지면([[BUG-173]]) 이 함수가 다시 불려 href 가
 		// 붙는다 — 셀렉터가 `a.xlink` 라 href 유무와 무관하다.
 		if (ref) {
-			a.href = refHref(id, kind, ref.slug ?? rawId);
+			a.href = refHref(id, kind, ref.slug ?? rawId, comment);
 		} else {
 			a.removeAttribute('href');
 		}
 		// DEV-173: 규칙 slug 는 소문자가 정체성 — 원문 그대로 표시.
 		a.textContent = kind === 'rule' ? (ref?.slug ?? rawId) : id;
+		// DEV-502: `[[#3]]` 은 적은 그대로 `#3`, 문서까지 적었으면 `DEV-001#3`.
+		if (comment !== undefined) a.textContent = `${rawToken.startsWith('#') ? '' : id}#${comment}`;
 		a.className = ref ? 'xlink' : 'xlink missing';
 		a.title = ref
 			? `${KIND_LABEL[kind]}: ${ref.title}`
 			: `존재하지 않는 ${KIND_LABEL[kind]} — ${kind === 'rule' ? rawId : id}`;
+		if (comment !== undefined) {
+			a.title = ref ? `${a.title} — 댓글 #${comment}` : `존재하지 않는 댓글 — ${a.textContent}`;
+			a.dataset.xcomment = comment;
+		}
 		a.dataset.xtoken = rawToken;
 		// DEV-256: 실재 링크만 호버 미리보기 대상 — 팝업이 읽을 메타를
 		// data 속성으로 실어둔다(missing 은 보여줄 본문이 없음).
@@ -731,6 +765,14 @@
 			delete a.dataset.xtitle;
 		}
 	}
+	// DEV-502: 댓글이 읽히거나 달리고 지워지면 댓글 링크의 색만 다시 맞춘다(본문은 다시 그리지 않는다).
+	$effect(() => {
+		void $pageCommentIds;
+		void $pageCommentDoc;
+		container?.querySelectorAll<HTMLAnchorElement>('a.xlink[data-xcomment]').forEach((a) => {
+			if (a.dataset.xtoken) applyRefToAnchor(a, a.dataset.xtoken);
+		});
+	});
 	function rewriteCrossLinks() {
 		if (!container) return;
 		// 이미 만들어진 anchor 갱신 — 인덱스 늦은 적재/reindex 반영.

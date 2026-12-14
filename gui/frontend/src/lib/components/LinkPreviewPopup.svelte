@@ -22,6 +22,7 @@
 	import { questsApi } from '$lib/api/quests';
 	import { campaignsApi } from '$lib/api/campaigns';
 	import { rulesApi } from '$lib/api/rules';
+	import { campaignCommentsApi, commentsApi as questCommentsApi } from '$lib/api/comments';
 	import { libraryApi } from '$lib/api/library';
 	// REQ-004: 늦게 온 응답이 최신 화면을 덮지 않도록.
 	import { Generation } from '$lib/utils/latest-only';
@@ -32,6 +33,7 @@
 		slug,
 		title,
 		href,
+		comment,
 		anchorRect,
 		onenter,
 		onleave,
@@ -44,6 +46,8 @@
 		slug?: string;
 		title: string;
 		href: string;
+		/** DEV-502: 댓글을 가리키는 링크면 그 번호 — 문서 본문 대신 그 댓글을 보여 준다. */
+		comment?: string;
 		/** 앵커(크로스링크 요소)의 화면 좌표 — 위치 계산용. */
 		anchorRect: { left: number; right: number; top: number; bottom: number };
 		/** 팝업 위로 마우스가 들어옴/나감 — 호출부의 닫힘 타이머 제어. */
@@ -61,9 +65,17 @@
 	}
 
 	// 표시 이름 — 검색 팔레트의 displayName 과 동일 규칙(규칙은 slug 만).
-	const displayName = $derived(kind === 'rule' ? (slug ?? id) : title ? `${id} ${title}` : id);
+	const label = $derived(comment ? `${id}#${comment}` : id);
+	const displayName = $derived(
+		kind === 'rule' ? (slug ?? id) : title ? `${label} ${title}` : label
+	);
 
 	async function load(): Promise<string> {
+		if (comment) {
+			const api = kind === 'campaign' ? campaignCommentsApi : questCommentsApi;
+			const hit = (await api.listComments(id)).entries?.find((e) => e.id === Number(comment));
+			return hit ? hit.body : t('comment.previewMissing', $locale);
+		}
 		switch (kind) {
 			case 'quest':
 				return (await questsApi.getBySlug(id)).description ?? '';
@@ -85,6 +97,7 @@
 		// kind/id 가 바뀌면(팝업 재사용) 다시 로드.
 		void kind;
 		void id;
+		void comment;
 		const mine = gen.next();
 		loading = true;
 		body = '';
@@ -149,7 +162,7 @@
 			<div class="lp-loading">{t('palette.loading', $locale)}</div>
 		{:else}
 			<!-- BUG-338: 미리보기 안에서 또 미리보기를 띄우지 않는다. -->
-			<MarkdownView source={body} linkPreview={false} />
+			<MarkdownView source={body} linkPreview={false} here={`${kind}:${id}`} />
 		{/if}
 	</div>
 	<div class="lp-foot">

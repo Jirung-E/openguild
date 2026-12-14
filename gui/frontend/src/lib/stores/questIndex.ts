@@ -243,12 +243,44 @@ export function lookupRef(id: string): IndexedRef | null {
 	return get(questIndex).get(id.toUpperCase()) ?? null;
 }
 
-/** DEV-219: 접두 유무와 무관하게 토큰을 완전히 풀어 kind/ref 를 함께 반환. */
-export function resolveCrossLinkToken(token: string): {
+/**
+ * DEV-502: `[[DEV-001#3]]` · `[[#3]]` 의 댓글 번호를 떼어 낸다. 댓글이 있는 문서(퀘스트 · 캠페인)일 때만이다 —
+ * 규칙 이름에는 `#` 이 들어갈 수 있어 통째로 이름으로 본다. `doc` 이 빈 글이면 "이 문서".
+ * Rust 쪽 `repo/crosslink.rs` 의 `strip_comment` 와 같은 규칙이다.
+ */
+export function splitCommentToken(token: string): { doc: string; comment: string | null } {
+	const m = /^([^#]*)#(\d{1,9})$/.exec(token);
+	if (!m) return { doc: token, comment: null };
+	const [, doc, comment] = m;
+	if (doc === '') return { doc, comment };
+	const { kind, id } = parseCrossLinkToken(doc);
+	const hasComments = kind
+		? kind === 'quest' || kind === 'campaign'
+		: REF_TOKEN.test(id) && !/^BOOK-/i.test(id);
+	return hasComments ? { doc, comment } : { doc: token, comment: null };
+}
+
+/**
+ * DEV-219: 접두 유무와 무관하게 토큰을 완전히 풀어 kind/ref 를 함께 반환.
+ *
+ * DEV-502: 댓글을 가리키면 `comment` 에 번호(글자 그대로)를 싣는다. `[[#3]]` 은 `here`(지금 글이 실린 문서 —
+ * `quest:DEV-001` 모양)로 푼다. 댓글이 없는 문서이거나 어느 문서인지 모르면 `ref` 가 null 이다.
+ */
+export function resolveCrossLinkToken(
+	token: string,
+	here?: string
+): {
 	kind: Kind | null;
 	id: string;
 	ref: IndexedRef | null;
+	comment?: string;
 } {
+	const { doc, comment } = splitCommentToken(token);
+	if (comment !== null) {
+		const r = resolveCrossLinkToken(doc || (here ?? ''));
+		const ok = r.kind === 'quest' || r.kind === 'campaign';
+		return { ...r, ref: ok ? r.ref : null, comment };
+	}
 	const { kind, id } = parseCrossLinkToken(token);
 	if (kind) {
 		return { kind, id, ref: get(questIndexNs).get(nsKey(kind, id)) ?? null };
@@ -260,8 +292,9 @@ export function resolveCrossLinkToken(token: string): {
 /** 퀘스트/캠페인 ID 토큰 형식: 영문 prefix(2자+) - 숫자. 예 DEV-033, C-001, BUG-12. */
 export const REF_TOKEN = /^[A-Za-z]{1,}-\d+$/;
 
-/** ID 종류에 맞는 상세 페이지 경로. 규칙은 원본 대소문자 slug 필요 (DEV-173). */
-export function refHref(id: string, kind: Kind, slug?: string): string {
+/** ID 종류에 맞는 상세 페이지 경로. 규칙은 원본 대소문자 slug 필요 (DEV-173). `comment` 면 그 댓글까지(DEV-502). */
+export function refHref(id: string, kind: Kind, slug?: string, comment?: string): string {
+	if (comment !== undefined) return `${refHref(id, kind, slug)}?comment=${Number(comment)}`;
 	if (kind === 'rule') {
 		return `/rules?slug=${encodeURIComponent(slug ?? id.toLowerCase())}`;
 	}

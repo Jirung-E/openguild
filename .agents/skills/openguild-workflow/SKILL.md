@@ -131,6 +131,8 @@ openguild quest prereq add {ID} {선행ID}                            # 나중�
 |------|------|-----------|
 | `[[DEV-001]]` · `[[quest:DEV-001]]` | 퀘스트 | `openguild quest show DEV-001` |
 | `[[C-001]]` · `[[campaign:C-001]]` | 캠페인 | `openguild campaign show C-001` |
+| `[[DEV-001#3]]` · `[[C-001#3]]` | 그 퀘스트 · 캠페인의 댓글 3번 | `openguild quest comment list DEV-001` |
+| `[[#3]]` | 그 글이 실린 문서의 댓글 3번(퀘스트 · 캠페인만) | 위와 같고 번호는 그 문서 |
 | `[[BOOK-012]]` · `[[library:BOOK-012]]` | 도서관 문서 | `openguild library show BOOK-012` |
 | `[[some-rule]]` · `[[rules:some-rule]]` | 규칙 | `openguild rule show some-rule` |
 

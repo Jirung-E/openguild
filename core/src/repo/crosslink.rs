@@ -10,6 +10,7 @@
 //!   (BUG-156: 규칙 slug 는 공백을 포함할 수 있어 공백은 허용, 개행만 배제)
 //! - 접두 `kind:` 별칭 — quest/q, campaign/c, rule/rules/r, book/library/lib
 //!   (DEV-219). 접두는 대소문자 무시.
+//! - 퀘스트 · 캠페인 뒤의 `#번호` 는 그 문서의 댓글(DEV-502). `[[#3]]` 은 같은 문서의 댓글이라 안 뽑는다.
 //! - 접두가 없으면 kind 미상 — 호출측이 실재 문서와 대조해 결정한다.
 
 use std::sync::LazyLock;
@@ -58,13 +59,32 @@ pub struct CrossLink {
 static TOKEN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[\[([^\[\]\n\r]{1,64})\]\]").expect("cross-link regex"));
 
+/// DEV-502: `DEV-001#3` · `quest:DEV-001#3` · `#3` 의 댓글 번호를 뗀다. 프론트 `splitCommentToken` 미러 — 댓글이 있는
+/// 문서(퀘스트 · 캠페인)일 때만이고, 규칙 이름의 `#` 은 이름의 일부다.
+fn strip_comment(token: &str) -> &str {
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^([^#]*)#[0-9]{1,9}$").expect("comment-ref regex"));
+    static ID: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[A-Za-z]+-[0-9]+$").expect("doc-id regex"));
+    let Some(doc) = RE.captures(token).and_then(|c| c.get(1)) else {
+        return token;
+    };
+    let doc = doc.as_str();
+    let kind = doc.split_once(':').and_then(|(p, _)| kind_from_alias(p));
+    let has_comments = match kind {
+        Some(k) => matches!(k, DocKind::Quest | DocKind::Campaign),
+        None => doc.is_empty() || (ID.is_match(doc) && !doc.to_uppercase().starts_with("BOOK-")),
+    };
+    if has_comments { doc } else { token }
+}
+
 /// 본문에서 cross-link 토큰을 모두 뽑는다. 등장 순서 유지, 중복은 그대로
 /// (중복 제거는 색인 측 PRIMARY KEY 가 처리한다).
 pub fn extract(body: &str) -> Vec<CrossLink> {
     TOKEN_RE
         .captures_iter(body)
         .filter_map(|c| {
-            let raw = c.get(1)?.as_str().trim();
+            let raw = strip_comment(c.get(1)?.as_str().trim());
             if raw.is_empty() {
                 return None;
             }
@@ -116,6 +136,21 @@ mod tests {
                 (Some(DocKind::Campaign), "C-2".into()),
                 (Some(DocKind::Rule), "my-rule".into()),
                 (Some(DocKind::Book), "BOOK-3".into()),
+            ]
+        );
+    }
+
+    /// DEV-502: 댓글까지 가리켜도 문서로 잡힌다. 같은 문서(`#3`)는 뽑지 않고, 규칙 · 도서관의 `#` 은 이름 그대로다.
+    #[test]
+    fn comment_refs_point_at_their_document() {
+        assert_eq!(
+            ids("[[DEV-1#3]] [[c:C-2#10]] [[#3]] [[rule:a#3]] [[메모 #3]] [[BOOK-1#3]]"),
+            vec![
+                (None, "DEV-1".into()),
+                (Some(DocKind::Campaign), "C-2".into()),
+                (Some(DocKind::Rule), "a#3".into()),
+                (None, "메모 #3".into()),
+                (None, "BOOK-1#3".into()),
             ]
         );
     }

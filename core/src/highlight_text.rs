@@ -61,7 +61,7 @@ fn cross_links(s: &str) -> String {
     static RE: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"\[\[([^\[\]\n\r]{1,64})\]\]").unwrap());
     static ID: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"^[A-Za-z]+-\d+$").unwrap());
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^[A-Za-z]+-\d+(#[0-9]{1,9})?$").unwrap());
     RE.replace_all(s, |c: &regex::Captures| {
         let token = c[1].trim();
         if token.is_empty() {
@@ -367,10 +367,10 @@ mod tests {
     /// 화면은 `[[..]]` 를 링크로 바꿔 ID 를 대문자로 보인다(규칙은 이름 그대로). 코드 안은 안 바꾼다.
     #[test]
     fn cross_links_read_as_the_screen_shows_them() {
-        let md = "앞 [[dev-33]] · [[c:c-1]] · [[코딩 규칙]] · [[rule:My-Rule]] 뒤 `[[dev-1]]`\n";
+        let md = "앞 [[dev-33]] · [[c:c-1]] · [[코딩 규칙]] · [[rule:My-Rule]] · [[dev-1#3]] · [[#3]] 뒤 `[[dev-1]]`\n";
         let t = screen_text(md);
         assert!(
-            t.contains("앞 DEV-33 · C-1 · 코딩 규칙 · My-Rule 뒤 [[dev-1]]"),
+            t.contains("앞 DEV-33 · C-1 · 코딩 규칙 · My-Rule · DEV-1#3 · #3 뒤 [[dev-1]]"),
             "{t:?}"
         );
         assert!(quote(md, "DEV-33 · C-1", None).is_ok());

@@ -49,6 +49,8 @@ function wikiContextCompletion(context: CompletionContext): CompletionResult | n
 	const m = BEFORE_CURSOR_WIKI.exec(before);
 	if (!m) return null;
 	const partial = m[1];
+	// DEV-502: `[[#3` 은 이 문서의 댓글 번호다 — 제목에 `#3` 이 든 문서를 권하지 않는다.
+	if (/^#\d*$/.test(partial)) return null;
 	// DEV-223: 빈 `[[` 에서도 전체 후보 표시 (사용자 결정 — [[ 입력 즉시 팝업).
 
 	// DEV-219: 사용자가 `[[rules:` 처럼 kind 접두를 이미 타이핑했으면 그 종류로만

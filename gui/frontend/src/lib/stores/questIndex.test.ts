@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { REF_TOKEN, refHref, parseCrossLinkToken } from './questIndex';
+import { REF_TOKEN, refHref, parseCrossLinkToken, splitCommentToken } from './questIndex';
 
 describe('DEV-140 cross-link helpers', () => {
 	it('REF_TOKEN matches quest / campaign id forms', () => {
@@ -74,5 +74,25 @@ describe('DEV-140 cross-link helpers', () => {
 			// 콜론이 있어도 별칭이 아니면 통째로 id — 규칙 slug 에 콜론이 올 수도 있음.
 			expect(parseCrossLinkToken('foo:bar')).toEqual({ kind: null, id: 'foo:bar' });
 		});
+	});
+});
+
+// DEV-502: 댓글까지 가리키는 토큰. core `repo/crosslink.rs` 의 시험과 같은 경우를 본다.
+describe('splitCommentToken (DEV-502)', () => {
+	it.each([
+		['DEV-1#3', 'DEV-1', '3'],
+		['quest:DEV-1#3', 'quest:DEV-1', '3'],
+		['c:C-2#10', 'c:C-2', '10'],
+		['#3', '', '3'],
+		['DEV-1', 'DEV-1', null],
+		['rule:a#3', 'rule:a#3', null],
+		['메모 #3', '메모 #3', null],
+		['BOOK-1#3', 'BOOK-1#3', null]
+	])('%s', (token, doc, comment) => {
+		expect(splitCommentToken(token)).toEqual({ doc, comment });
+	});
+
+	it('주소에 댓글 번호가 붙는다', () => {
+		expect(refHref('DEV-1', 'quest', undefined, '3')).toBe('/quests/DEV-1?comment=3');
 	});
 });

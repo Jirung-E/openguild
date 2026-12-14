@@ -62,6 +62,8 @@ export function wikiMatch(
 	const w = BEFORE_CURSOR_WIKI.exec(before);
 	if (w) {
 		const partial = w[1];
+		// DEV-502: `[[#3` 은 이 문서의 댓글 번호다 — 제목에 `#3` 이 든 문서를 권하지 않는다.
+		if (/^#\d*$/.test(partial)) return null;
 		// DEV-223: 빈 `[[` 에서도 전체 후보 표시 (사용자 결정).
 		// DEV-219: `[[rules:` 처럼 kind 접두를 이미 타이핑했으면 그 종류로만 필터.
 		const ci = partial.indexOf(':');

@@ -14,6 +14,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
+import { get } from 'svelte/store';
+import { commentJump, pageCommentDoc, pageCommentIds } from '$lib/stores/findQuery';
 import MarkdownView from './MarkdownView.svelte';
 import { questIndex, questIndexNs, type IndexedRef } from '$lib/stores/questIndex';
 
@@ -160,5 +162,58 @@ describe('BUG-338 미리보기 안의 크로스링크', () => {
 	it('기본값(본문)은 여전히 뜬다', async () => {
 		const r = await hoverAndCount(true);
 		expect(r.popups).toBe(1);
+	});
+});
+
+// DEV-502: 댓글로 가는 링크.
+describe('DEV-502 댓글 링크', () => {
+	beforeEach(() => {
+		seed([['DEV-001', { kind: 'quest', title: '하나' } as IndexedRef]]);
+		pageCommentIds.set(new Set());
+		pageCommentDoc.set(null);
+		commentJump.set(null);
+	});
+
+	async function link(source: string, here?: string) {
+		const { container } = render(MarkdownView, { source, here });
+		await tick();
+		await tick();
+		return container.querySelector('a.xlink') as HTMLAnchorElement;
+	}
+
+	it('문서까지 적으면 그 문서의 댓글 주소', async () => {
+		const a = await link('[[dev-001#3]]');
+		expect(a.textContent).toBe('DEV-001#3');
+		expect(a.getAttribute('href')).toBe('/quests/DEV-001?comment=3');
+	});
+
+	it('`[[#3]]` 은 실린 문서의 댓글 — 어느 문서인지 모르면 링크가 아니다', async () => {
+		const a = await link('[[#3]]', 'quest:DEV-001');
+		expect(a.textContent).toBe('#3');
+		expect(a.getAttribute('href')).toBe('/quests/DEV-001?comment=3');
+		expect((await link('[[#3]]')).hasAttribute('href')).toBe(false);
+		expect((await link('[[#3]]', 'rule:규칙')).hasAttribute('href')).toBe(false);
+	});
+
+	it('지금 보는 문서에 없는 번호는 링크가 아니고, 댓글이 생기면 살아난다', async () => {
+		const a = await link('[[#3]]', 'quest:DEV-001');
+		pageCommentDoc.set('quest:dev-001');
+		pageCommentIds.set(new Set([1]));
+		await tick();
+		expect(a.classList.contains('missing')).toBe(true);
+		expect(a.hasAttribute('href')).toBe(false);
+		pageCommentIds.set(new Set([1, 3]));
+		await tick();
+		expect(a.hasAttribute('href')).toBe(true);
+	});
+
+	it('지금 보는 문서면 페이지를 다시 열지 않고 그 댓글로 간다', async () => {
+		pageCommentDoc.set('quest:dev-001');
+		pageCommentIds.set(new Set([3]));
+		const a = await link('[[DEV-001#3]]');
+		const ev = new MouseEvent('click', { bubbles: true, cancelable: true });
+		a.dispatchEvent(ev);
+		expect(ev.defaultPrevented).toBe(true);
+		expect(get(commentJump)).toEqual({ id: 3 });
 	});
 });

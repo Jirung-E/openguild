@@ -27,5 +27,11 @@ export function commentNumberOf(query: string): number | null {
 /** 지금 페이지의 댓글 번호들 — 댓글 영역이 채우고, 사라질 때 비운다. */
 export const pageCommentIds = writable<ReadonlySet<number>>(new Set());
 
+/**
+ * DEV-502: 위 번호들이 어느 문서의 것인지 — `quest:DEV-001` 모양. 댓글을 다 읽은 뒤에만 채운다. 본문의 댓글
+ * 링크가 "지금 보는 문서인가" 와 "없는 번호인가" 를 이걸로 가린다.
+ */
+export const pageCommentDoc = writable<string | null>(null);
+
 /** 그 댓글로 가 달라는 요청. 같은 번호로 다시 가도 알 수 있게 매번 새 객체다. */
 export const commentJump = writable<{ id: number } | null>(null);

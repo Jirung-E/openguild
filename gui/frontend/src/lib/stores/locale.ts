@@ -1342,6 +1342,7 @@ const DICT: Record<string, { ko: string; en: string }> = {
 	'comment.collapseBody': { ko: '내용 접기', en: 'Collapse' },
 	'comment.expandContent': { ko: '내용 펼치기', en: 'Expand content' },
 	'comment.jumpToComment': { ko: '댓글로 이동', en: 'Jump to comment' },
+	'comment.previewMissing': { ko: '(없는 댓글입니다)', en: '(No such comment)' },
 	'comment.edited': { ko: '(편집됨)', en: '(edited)' },
 	'comment.editedTitle': { ko: '편집됨 — ', en: 'Edited — ' },
 	'comment.unknownTime': { ko: '(시각 미상)', en: '(unknown time)' },

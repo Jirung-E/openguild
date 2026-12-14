@@ -194,6 +194,8 @@ Resolve by prefix (`kind:` is optional; without it, infer from the ID shape):
 |---|---|---|
 | `[[DEV-001]]`, `[[BUG-003]]`, `[[quest:DEV-001]]` | quest | `openguild quest show DEV-001` |
 | `[[C-001]]`, `[[campaign:C-001]]` | campaign | `openguild campaign show C-001` |
+| `[[DEV-001#3]]`, `[[C-001#3]]` | comment #3 of that quest / campaign | `openguild quest comment list DEV-001` |
+| `[[#3]]` | comment #3 of **the document it is written in** (quests and campaigns only) | same, with this document's ID |
 | `[[BOOK-012]]`, `[[library:BOOK-012]]` | library doc | `openguild library show BOOK-012` |
 | `[[some-rule]]`, `[[rules:some-rule]]` | project rule | `openguild rule show some-rule` |
 

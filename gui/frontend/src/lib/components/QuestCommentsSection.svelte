@@ -46,6 +46,7 @@
 		commentNumberOf,
 		findQuery,
 		hasFindText,
+		pageCommentDoc,
 		pageCommentIds
 	} from '$lib/stores/findQuery';
 	import {
@@ -712,16 +713,23 @@
 	onDestroy(() => setUnsaved(`comments:${scope}`, false));
 	let replyError = $state<string | null>(null);
 
+	/** DEV-502: 지금 `entries` 가 어느 문서의 것인지 — 문서를 옮긴 직후에는 아직 앞 문서의 댓글이 남아 있다. */
+	let entriesOf = $state<string | null>(null);
+
 	async function load() {
 		loading = true;
 		loadError = null;
+		const doc = `${scope}:${slug}`;
 		try {
 			const res = await commentsApi.listComments(slug);
+			// 그사이 다른 문서로 넘어갔으면 버린다 — 늦게 온 앞 문서의 댓글이 덮지 않게.
+			if (doc !== `${scope}:${slug}`) return;
 			entries = res.entries ?? [];
+			entriesOf = doc;
 		} catch (e) {
 			loadError = e instanceof Error ? e.message : 'load failed';
 		} finally {
-			loading = false;
+			if (doc === `${scope}:${slug}`) loading = false;
 		}
 	}
 
@@ -764,14 +772,15 @@
 	// 댓글은 비동기로 로드되므로 URL 만 보고 스크롤하면 대상 노드가 아직 없다.
 	// `entries` 가 채워진 뒤(= 앵커 `#comment-N` 이 렌더된 뒤) 스크롤한다.
 	// 같은 id 에 대해 한 번만 — 댓글 추가/새로고침 때마다 다시 튀지 않도록.
-	let scrolledToCommentId: number | null = $state(null);
+	// DEV-502: 문서까지 함께 본다 — 다른 문서의 같은 번호 댓글로 넘어올 수 있다.
+	let scrolledTo: string | null = $state(null);
 	/** BUG-258: 진행 중인 딥링크 스크롤. 새 대상/언마운트 때 끊는다. */
 	let cancelJumpScroll: (() => void) | null = null;
 	onDestroy(() => cancelJumpScroll?.());
 	$effect(() => {
 		const raw = $page.url.searchParams.get('comment');
 		let target = raw ? Number(raw) : NaN;
-		if (entries.length === 0) return;
+		if (entries.length === 0 || entriesOf !== `${scope}:${slug}`) return;
 		// BUG-238: 홈의 "토론 댓글" 컨베이어는 퀘스트만 알고 어느 댓글인지는
 		// 모른 채 보낸다(`?focus=discussion`). 홈이 퀘스트마다 댓글을 미리
 		// 받아오게 하는 대신, 이미 로드된 entries 에서 첫 미해결 토론 댓글을
@@ -781,9 +790,10 @@
 			if (first) target = first.id;
 		}
 		if (!Number.isFinite(target)) return;
-		if (scrolledToCommentId === target) return;
+		const key = `${entriesOf}#${target}`;
+		if (scrolledTo === key) return;
 		// 접혀 있으면 펼쳐야 앵커가 보인다.
-		if (collapsed) collapsed = false;
+		untrack(() => revealComment(target));
 		// 앵커가 실제로 그려질 때까지 짧게 재시도한다. `entries` 가 채워진 직후
 		// 한 번(tick)만 보면 놓친다 — 댓글은 groups 파생 → 중첩 snippet 순으로
 		// 그려져 DOM 반영이 한 프레임 뒤일 수 있고, 접힌 스레드가 펼쳐지는 것도
@@ -793,8 +803,25 @@
 		// 발화하지 않아 재시도 루프가 첫 실패에서 영구히 멈춘다. GUI 는 자식
 		// 창을 지원하므로 배경 창에서 문서를 열면 실제로 스크롤이 조용히 안
 		// 걸린다. 32ms 는 보이는 창에서 체감상 rAF 2프레임과 같다.
-		scrollToComment(target, () => (scrolledToCommentId = target));
+		scrollToComment(target, () => (scrolledTo = key));
 	});
+
+	/**
+	 * DEV-502: 그 댓글이 보이게 연다 — 섹션 · 위쪽 답글 묶음 · 본문. 거르기(토론만 등)에 가려졌으면 이번만 '전체' 로
+	 * 푼다(저장하지 않는다). 찾기가 이미 잠시 펼쳐 둔 것(`findHits`)은 거르기만 본다 — 저장된 접기를 안 바꾼다.
+	 */
+	function revealComment(id: number) {
+		if (!entryById.has(id)) return;
+		const root = groups.rootIdOf.get(id) ?? id;
+		if (effectiveFilter !== 'all' && !visibleRoots.has(root)) commentFilter = 'all';
+		if (findHits.has(id)) return;
+		collapsed = false;
+		const above = [root, groups.level1AncestorOf.get(id)].filter(
+			(a): a is number => a != null && a !== id && repliesFolded(a)
+		);
+		if (above.length > 0) openReplies(above);
+		if (bodyFolded(id)) toggleBodyCollapsed(id);
+	}
 
 	/** 그 댓글까지 스크롤하고 잠깐 강조한다 — 딥링크(`?comment=N`)와 찾기의 `#번호`(DEV-488)가 같이 쓴다. */
 	function scrollToComment(target: number, onFound?: () => void) {
@@ -829,21 +856,22 @@
 	}
 
 	// DEV-488: 찾기 칸의 `#번호` — 이 페이지의 댓글 번호를 찾기 바에 알리고, 가 달라면 간다. 접힌 영역 · 스레드 ·
-	// 본문은 찾기의 `findHits` 가 잠시 펼친다(검색어가 그 번호다). 댓글 거르기(토론만 등)에 가려졌으면 거르기를
-	// 이번만 '전체' 로 푼다(저장하지 않는다).
+	// 본문은 찾기의 `findHits` 가 잠시 펼친다(검색어가 그 번호다). 본문의 댓글 링크(DEV-502)도 이리로 온다.
 	$effect(() => {
 		pageCommentIds.set(new Set(entries.map((e) => e.id)));
+		pageCommentDoc.set(entriesOf === `${scope}:${slug}` ? entriesOf.toLowerCase() : null);
 	});
-	onDestroy(() => pageCommentIds.set(new Set()));
+	onDestroy(() => {
+		pageCommentIds.set(new Set());
+		pageCommentDoc.set(null);
+	});
 	$effect(() => {
 		const want = $commentJump;
 		if (!want) return;
 		commentJump.set(null);
 		untrack(() => {
-			const e = entries.find((x) => x.id === want.id);
-			if (!e) return;
-			const r = e.parent_id == null ? e.id : groups.rootIdOf.get(e.id);
-			if (effectiveFilter !== 'all' && r != null && !visibleRoots.has(r)) commentFilter = 'all';
+			if (!entryById.has(want.id)) return;
+			revealComment(want.id);
 			scrollToComment(want.id);
 		});
 	});

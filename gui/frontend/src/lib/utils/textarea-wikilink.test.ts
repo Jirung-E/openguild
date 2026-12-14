@@ -54,6 +54,10 @@ describe('wikiMatch', () => {
 		expect(m!.items.some((i) => i.id === 'DEV-033')).toBe(true);
 	});
 
+	it('`[[#3` 은 이 문서의 댓글 번호라 아무것도 권하지 않는다 (DEV-502)', () => {
+		expect(wikiMatch('[[#3', 4, index)).toBeNull();
+	});
+
 	// DEV-223: 빈 [[ 에서도 전체 후보 표시 (사용자 결정).
 	it('빈 [[ 는 전체 후보를 제안', () => {
 		const v = '앞 텍스트 [[';
