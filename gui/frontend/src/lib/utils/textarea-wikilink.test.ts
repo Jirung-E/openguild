@@ -54,8 +54,55 @@ describe('wikiMatch', () => {
 		expect(m!.items.some((i) => i.id === 'DEV-033')).toBe(true);
 	});
 
-	it('`[[#3` 은 이 문서의 댓글 번호라 아무것도 권하지 않는다 (DEV-502)', () => {
+	const COMMENTS = [{ id: 1, ts: '', author: '', body: 'x' }];
+	it('`[[#3` 은 이 문서를 모르면 아무것도 권하지 않는다 (DEV-502)', () => {
 		expect(wikiMatch('[[#3', 4, index)).toBeNull();
+		expect(wikiMatch('[[#3', 4, index, { here: null, lookup: () => COMMENTS })).toBeNull();
+	});
+
+	describe('댓글 자동완성 (DEV-502)', () => {
+		const COMMENTS = [
+			{ id: 31, ts: '', author: 'claude', body: '셋째' },
+			{ id: 3, ts: '', author: 'admin', body: '\n## 확인 결과\n둘째 줄' },
+			{ id: 12, ts: '', author: '', body: '- 목록 첫 줄' }
+		];
+		const seen: string[] = [];
+		const comments = (here: string | null) => ({
+			here,
+			lookup: (d: { kind: string; id: string }) => (seen.push(`${d.kind}:${d.id}`), COMMENTS)
+		});
+
+		it('`[[#` 은 이 문서의 댓글을 번호 순으로 — `#3` 으로 넣는다', () => {
+			const m = wikiMatch('[[#', 3, index, comments('quest:dev-033'))!;
+			expect(m.items.map((i) => i.insert)).toEqual(['#3', '#12', '#31']);
+			expect(m.items[0].title).toBe('admin · 확인 결과');
+			expect(m.items[1].title).toBe('목록 첫 줄');
+			expect(seen.at(-1)).toBe('quest:DEV-033');
+		});
+
+		it('친 번호로 시작하는 것만', () => {
+			const m = wikiMatch('[[#3', 4, index, comments('quest:dev-033'))!;
+			expect(m.items.map((i) => i.insert)).toEqual(['#3', '#31']);
+		});
+
+		it('`[[DEV-033#` · `[[campaign:C-001#` 은 그 문서의 댓글 — kind 접두를 붙여 넣는다', () => {
+			const a = wikiMatch('[[DEV-033#1', 11, index, comments(null))!;
+			expect(a.items.map((i) => i.insert)).toEqual(['quest:DEV-033#12']);
+			const b = wikiMatch('[[campaign:C-001#', 17, index, comments(null))!;
+			expect(b.items[0].insert).toBe('campaign:C-001#3');
+			expect(seen.at(-1)).toBe('campaign:C-001');
+		});
+
+		it('없는 문서 · 댓글이 없는 종류는 댓글을 권하지 않는다', () => {
+			expect(wikiMatch('[[DEV-999#', 10, index, comments(null))).toBeNull();
+			expect(wikiMatch('[[BOOK-001#', 11, index, comments(null))).toBeNull();
+		});
+
+		it('아직 읽지 않았으면 비어 있다', () => {
+			expect(
+				wikiMatch('[[#', 3, index, { here: 'quest:dev-033', lookup: () => undefined })
+			).toBeNull();
+		});
 	});
 
 	// DEV-223: 빈 [[ 에서도 전체 후보 표시 (사용자 결정).

@@ -14,7 +14,6 @@
 	import { tabInsert } from '$lib/actions/tab-insert';
 	import { adminApi } from '$lib/api/admin';
 	import { onMount } from 'svelte';
-	import { get } from 'svelte/store';
 	import {
 		urgencyColor,
 		urgencyLabel,
@@ -25,15 +24,14 @@
 	// DEV-344: 설명 textarea 도 댓글(DEV-171/172)과 같은 cross-link 자동완성
 	// caret 팝업을 쓴다 — 이미 프레임워크 무관하게 뽑아둔 유틸 재사용.
 	import {
-		wikiMatch,
-		inWikiContext,
 		applyWikiLink,
 		applyWikiPrefix,
 		caretXY,
 		type WikiItem
 	} from '$lib/utils/textarea-wikilink';
 	import { computeWikiPlace, clampWikiLeft, isWikiCaretVisible } from '$lib/utils/wiki-popup-place';
-	import { questIndex, loadQuestIndex, freshenIndex } from '$lib/stores/questIndex';
+	import { loadQuestIndex } from '$lib/stores/questIndex';
+	import { freshenWiki, wikiAt } from '$lib/utils/wiki-fresh';
 	import WikiAutocompletePopup from './WikiAutocompletePopup.svelte';
 	import QuestCombobox from './QuestCombobox.svelte';
 	import SizeGrip from './SizeGrip.svelte';
@@ -214,16 +212,15 @@
 			return;
 		const el = e.currentTarget as HTMLTextAreaElement;
 		evalWiki(el);
-		// 앱을 켜 둔 사이 새로 만든 문서도 뜨게 — `[[` 안이면 목록을 새로 읽고 후보를 다시 만든다.
-		if (inWikiContext(el.value, el.selectionStart ?? 0))
-			freshenIndex()?.then(() => {
-				if (document.activeElement === el) evalWiki(el);
-			});
+		// 켜 둔 사이 새로 만든 문서 · 댓글도 뜨게 — `[[` 안이면 문서(또는 그 문서의 댓글) 목록을 새로 읽고 후보를 다시 만든다.
+		freshenWiki(el.value, el.selectionStart ?? 0, null)?.then(() => {
+			if (document.activeElement === el) evalWiki(el);
+		});
 	}
 
 	function evalWiki(el: HTMLTextAreaElement) {
 		const caret = el.selectionStart ?? 0;
-		const m = wikiMatch(el.value, caret, get(questIndex));
+		const m = wikiAt(el.value, caret, null);
 		if (!m) {
 			wiki = null;
 			wikiDismissed = null;

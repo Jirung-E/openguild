@@ -25,11 +25,13 @@ import {
 	KIND_ALIASES,
 	KIND_NAMESPACE,
 	KIND_LABEL,
-	freshenIndex,
 	type Kind
 } from '$lib/stores/questIndex';
 import { get } from 'svelte/store';
 import { wikiRank, RANK_TITLE_PART } from './wiki-rank';
+import { commentItems, commentQuery } from './textarea-wikilink';
+import { freshenWiki } from './wiki-fresh';
+import { cachedComments } from '$lib/stores/commentIndex';
 
 /** DEV-173: `[[` 바로 안(아직 안 닫힘)의 부분 slug — 규칙 포함 전체 인덱스 제안.
  *  규칙 slug 는 한글 등 비ASCII 가능 — 대괄호 제외 모든 문자 허용.
@@ -50,8 +52,34 @@ function wikiContextCompletion(context: CompletionContext): CompletionResult | n
 	const m = BEFORE_CURSOR_WIKI.exec(before);
 	if (!m) return null;
 	const partial = m[1];
-	// DEV-502: `[[#3` 은 이 문서의 댓글 번호다 — 제목에 `#3` 이 든 문서를 권하지 않는다.
-	if (/^#\d*$/.test(partial)) return null;
+	// DEV-502: `[[DEV-001#3` 은 그 문서의 댓글 번호다 — 그 댓글을 권한다. 이 편집기(작업기록)엔 "이 문서" 가
+	// 없어 `[[#3` 은 권하지 않는다.
+	const cq = commentQuery(partial, get(questIndex), null);
+	if (cq) {
+		const list = cq.doc ? cachedComments(cq.doc) : undefined;
+		const items = list ? commentItems(cq, list) : [];
+		if (items.length === 0) return null;
+		return {
+			from: context.pos - partial.length,
+			to: context.pos,
+			filter: false,
+			options: items.map((it) => {
+				const insert = it.insert ?? it.id;
+				return {
+					label: insert,
+					detail: it.title ?? '',
+					apply: (view: EditorView, _c: Completion, from: number, to: number) => {
+						const alreadyClosed = view.state.sliceDoc(to, to + 2) === ']]';
+						view.dispatch({
+							changes: { from, to, insert: alreadyClosed ? insert : `${insert}]]` },
+							selection: { anchor: from + insert.length + 2 }
+						});
+					},
+					type: 'reference'
+				};
+			})
+		};
+	}
 	// DEV-223: 빈 `[[` 에서도 전체 후보 표시 (사용자 결정 — [[ 입력 즉시 팝업).
 
 	// DEV-219: 사용자가 `[[rules:` 처럼 kind 접두를 이미 타이핑했으면 그 종류로만
@@ -152,10 +180,9 @@ function questIdCompletion(
 	context: CompletionContext
 ): CompletionResult | null | Promise<CompletionResult | null> {
 	const line = context.state.doc.lineAt(context.pos);
-	if (BEFORE_CURSOR_WIKI.test(context.state.sliceDoc(line.from, context.pos))) {
-		const fresh = freshenIndex();
-		if (fresh) return fresh.then(() => wikiContextCompletion(context));
-	}
+	const before = context.state.sliceDoc(line.from, context.pos);
+	const fresh = freshenWiki(before, before.length, null);
+	if (fresh) return fresh.then(() => wikiContextCompletion(context));
 	return wikiContextCompletion(context);
 }
 

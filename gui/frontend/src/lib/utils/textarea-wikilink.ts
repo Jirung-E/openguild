@@ -10,9 +10,11 @@ import {
 	KIND_ALIASES,
 	KIND_NAMESPACE,
 	KIND_LABEL,
+	parseCrossLinkToken,
 	type IndexedRef,
 	type Kind
 } from '$lib/stores/questIndex';
+import type { CommentEntry } from '$lib/api/comments';
 import { wikiRank, byRankThenId } from './wiki-rank';
 
 /** DEV-173: `[[` 바로 안(아직 안 닫힘)의 부분 slug — 규칙 포함 전체 인덱스 제안.
@@ -23,9 +25,75 @@ import { wikiRank, byRankThenId } from './wiki-rank';
  *  동일하게 줄바꿈만 배제 + 64자 상한. */
 const BEFORE_CURSOR_WIKI = /\[\[([^[\]\n\r]{0,64})$/;
 
+/** caret 앞의 닫히지 않은 `[[` 안 글 — `[[` 밖이면 null. */
+export function wikiPartial(value: string, caret: number): string | null {
+	return BEFORE_CURSOR_WIKI.exec(value.slice(0, caret))?.[1] ?? null;
+}
+
 /** caret 이 아직 닫히지 않은 `[[` 안에 있는지 — 후보가 없어도(새 문서) 참. */
 export function inWikiContext(value: string, caret: number): boolean {
-	return BEFORE_CURSOR_WIKI.test(value.slice(0, caret));
+	return wikiPartial(value, caret) !== null;
+}
+
+/** 댓글이 달리는 문서 — `quest` · `campaign`. */
+export interface CommentDoc {
+	kind: 'quest' | 'campaign';
+	id: string;
+}
+
+/** `[[#3` · `[[DEV-001#3` 처럼 댓글 번호를 치는 중일 때 — 어느 문서인지(모르면 null), 친 번호, 넣을 앞부분. */
+export interface CommentQuery {
+	doc: CommentDoc | null;
+	digits: string;
+	prefix: string;
+}
+
+/**
+ * DEV-502: `[[` 안 글이 댓글 번호를 치는 중인지 본다. `#` 앞이 비면 `here`(이 문서, `quest:dev-001` 모양),
+ * 아니면 그 문서다 — 퀘스트 · 캠페인일 때만. 규칙 이름에는 `#` 이 들어갈 수 있어 그때는 null(보통 후보).
+ */
+export function commentQuery(
+	partial: string,
+	index: Map<string, IndexedRef>,
+	here: string | null
+): CommentQuery | null {
+	const m = /^([^#]*)#(\d*)$/.exec(partial);
+	if (!m) return null;
+	const [, docPart, digits] = m;
+	if (docPart === '') {
+		const h = here ? /^(quest|campaign):(.+)$/i.exec(here) : null;
+		const doc = h
+			? { kind: h[1].toLowerCase() as CommentDoc['kind'], id: h[2].toUpperCase() }
+			: null;
+		return { doc, digits, prefix: '#' };
+	}
+	const { kind, id } = parseCrossLinkToken(docPart);
+	const ref = index.get(id.toUpperCase());
+	const k = kind ?? ref?.kind;
+	if ((k !== 'quest' && k !== 'campaign') || !ref || ref.kind !== k) return null;
+	const doc = { kind: k, id: id.toUpperCase() };
+	return { doc, digits, prefix: `${KIND_NAMESPACE[k]}:${doc.id}#` };
+}
+
+/** 댓글 첫 줄 — 마크다운 머리 기호를 떼고 60자까지. */
+function firstLine(body: string): string {
+	const line = body.split('\n').find((l) => l.trim() !== '') ?? '';
+	const plain = line.replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+|\d+\.\s+)/, '').trim();
+	return plain.length > 60 ? `${plain.slice(0, 60)}…` : plain;
+}
+
+/** 친 번호로 시작하는 댓글 후보 — 번호 순. */
+export function commentItems(q: CommentQuery, entries: CommentEntry[]): WikiItem[] {
+	return entries
+		.filter((e) => String(e.id).startsWith(q.digits))
+		.sort((a, b) => a.id - b.id)
+		.map((e) => ({
+			id: `${q.prefix}${e.id}`,
+			title: [e.author, firstLine(e.body)].filter(Boolean).join(' · '),
+			kind: q.doc!.kind,
+			exists: true,
+			insert: `${q.prefix}${e.id}`
+		}));
 }
 
 export interface WikiItem {
@@ -58,7 +126,8 @@ export interface WikiMatch {
 export function wikiMatch(
 	value: string,
 	caret: number,
-	index: Map<string, IndexedRef>
+	index: Map<string, IndexedRef>,
+	comments?: { here: string | null; lookup: (d: CommentDoc) => CommentEntry[] | undefined }
 ): WikiMatch | null {
 	const before = value.slice(0, caret);
 
@@ -67,8 +136,14 @@ export function wikiMatch(
 	const w = BEFORE_CURSOR_WIKI.exec(before);
 	if (w) {
 		const partial = w[1];
-		// DEV-502: `[[#3` 은 이 문서의 댓글 번호다 — 제목에 `#3` 이 든 문서를 권하지 않는다.
-		if (/^#\d*$/.test(partial)) return null;
+		// DEV-502: `[[#3` · `[[DEV-001#3` 은 댓글 번호다 — 그 문서의 댓글을 권한다(제목에 `#3` 이 든 문서가 아니라).
+		const cq = commentQuery(partial, index, comments?.here ?? null);
+		if (cq) {
+			const list = cq.doc ? comments?.lookup(cq.doc) : undefined;
+			const items = list ? commentItems(cq, list) : [];
+			if (items.length === 0) return null;
+			return { from: caret - partial.length - 2, to: caret, items, wikiContext: true };
+		}
 		// DEV-223: 빈 `[[` 에서도 전체 후보 표시 (사용자 결정).
 		// DEV-219: `[[rules:` 처럼 kind 접두를 이미 타이핑했으면 그 종류로만 필터.
 		const ci = partial.indexOf(':');
