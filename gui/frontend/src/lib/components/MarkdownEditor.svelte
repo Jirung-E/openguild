@@ -41,10 +41,10 @@
 	import SizeGrip from './SizeGrip.svelte';
 	import { COMPOSE_DOCK, type ComposeDockContext } from '$lib/utils/compose-dock-context';
 	// DEV-172: cross-link 자동완성 — 댓글(DEV-171)과 공유하는 caret 팝업.
-	import { wikiMatch, type WikiItem } from '$lib/utils/textarea-wikilink';
+	import { wikiMatch, inWikiContext, type WikiItem } from '$lib/utils/textarea-wikilink';
 	import { applyWikiLinkCM, applyWikiPrefixCM } from '$lib/utils/editor-wikilink';
 	import { computeWikiPlace, clampWikiLeft, isWikiCaretVisible } from '$lib/utils/wiki-popup-place';
-	import { questIndex, loadQuestIndex } from '$lib/stores/questIndex';
+	import { questIndex, loadQuestIndex, freshenIndex } from '$lib/stores/questIndex';
 	import WikiAutocompletePopup from './WikiAutocompletePopup.svelte';
 
 	let {
@@ -205,20 +205,31 @@
 	/** 문서/선택이 바뀔 때마다 caret 앞 `[[` 컨텍스트를 재평가 (댓글 onWikiInput 과 동형). */
 	function onWikiUpdate(u: ViewUpdate) {
 		if (!u.docChanged && !u.selectionSet) return;
-		const pos = u.state.selection.main.head;
-		const m = wikiMatch(u.state.doc.toString(), pos, get(questIndex));
+		evalWikiCM(u.view);
+		// 앱을 켜 둔 사이 새로 만든 문서도 뜨게 — `[[` 안이면 목록을 새로 읽고 후보를 다시 만든다.
+		const view = u.view;
+		if (inWikiContext(u.state.doc.toString(), u.state.selection.main.head))
+			freshenIndex()?.then(() => {
+				if (view.hasFocus) evalWikiCM(view);
+			});
+	}
+
+	function evalWikiCM(view: EditorView) {
+		const state = view.state;
+		const pos = state.selection.main.head;
+		const m = wikiMatch(state.doc.toString(), pos, get(questIndex));
 		if (!m) {
 			wiki = null;
 			wikiDismissed = null;
 			return;
 		}
-		const token = u.state.doc.sliceString(m.from, m.to);
+		const token = state.doc.sliceString(m.from, m.to);
 		if (wikiDismissed === token) {
 			wiki = null;
 			return;
 		}
 		wikiDismissed = null;
-		wiki = placeWikiCM(u.view, m.from, m.to, m.items);
+		wiki = placeWikiCM(view, m.from, m.to, m.items);
 		wikiSel = 0;
 		wikiSelFromKeyboard = true;
 	}

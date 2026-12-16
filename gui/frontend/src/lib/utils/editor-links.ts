@@ -25,6 +25,7 @@ import {
 	KIND_ALIASES,
 	KIND_NAMESPACE,
 	KIND_LABEL,
+	freshenIndex,
 	type Kind
 } from '$lib/stores/questIndex';
 import { get } from 'svelte/store';
@@ -145,7 +146,16 @@ function wikiContextCompletion(context: CompletionContext): CompletionResult | n
 
 // DEV-220(사용자 결정): bare 토큰(XXX-NNN 그냥 타이핑) 자동완성 트리거 제거 —
 // 일반 문자열 입력 중 팝업이 뜨는 게 불편. 자동완성은 `[[` 컨텍스트에서만.
-function questIdCompletion(context: CompletionContext): CompletionResult | null {
+// 앱을 켜 둔 사이 새로 만든 문서도 뜨게 — `[[` 안이면 목록을 새로 읽은 뒤 후보를 만든다
+// (2초에 한 번까지라 다음 키부터는 기다리지 않는다).
+function questIdCompletion(
+	context: CompletionContext
+): CompletionResult | null | Promise<CompletionResult | null> {
+	const line = context.state.doc.lineAt(context.pos);
+	if (BEFORE_CURSOR_WIKI.test(context.state.sliceDoc(line.from, context.pos))) {
+		const fresh = freshenIndex();
+		if (fresh) return fresh.then(() => wikiContextCompletion(context));
+	}
 	return wikiContextCompletion(context);
 }
 

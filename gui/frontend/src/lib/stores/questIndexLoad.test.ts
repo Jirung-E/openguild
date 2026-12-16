@@ -119,3 +119,26 @@ describe('BUG-173 refreshIndexForMissing 쿨다운', () => {
 		expect(questsList).toHaveBeenCalledTimes(2);
 	});
 });
+
+describe('freshenIndex — 켜 둔 사이 새로 만든 퀘스트도 자동완성에', () => {
+	it('이미 읽었어도 다시 읽어 새 퀘스트를 넣고, 2초 안에는 다시 읽지 않는다', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const m = await freshModule();
+			await m.loadQuestIndex();
+			expect(get(m.questIndex).get('DEV-039')).toBeUndefined();
+
+			questsList.mockResolvedValue([...QUESTS, { quest_id: 'DEV-039', title: '새 퀘스트' }]);
+			await m.freshenIndex();
+			expect(get(m.questIndex).get('DEV-039')?.kind).toBe('quest');
+			expect(questsList).toHaveBeenCalledTimes(2);
+
+			expect(m.freshenIndex()).toBeNull();
+			vi.setSystemTime(Date.now() + 2_001);
+			await m.freshenIndex();
+			expect(questsList).toHaveBeenCalledTimes(3);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});

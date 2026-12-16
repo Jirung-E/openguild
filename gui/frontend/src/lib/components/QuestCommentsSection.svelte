@@ -73,6 +73,7 @@
 	// DEV-140/171: 댓글 textarea cross-link 자동완성 — caret 위치 팝업 + 실재 ID 제안.
 	import {
 		wikiMatch,
+		inWikiContext,
 		applyWikiLink,
 		applyWikiPrefix,
 		caretXY,
@@ -81,7 +82,7 @@
 	// DEV-172: 팝업 배치 계산 + UI 는 본문 편집기(MarkdownEditor)와 공유.
 	import { computeWikiPlace, clampWikiLeft, isWikiCaretVisible } from '$lib/utils/wiki-popup-place';
 	import WikiAutocompletePopup from './WikiAutocompletePopup.svelte';
-	import { questIndex, loadQuestIndex } from '$lib/stores/questIndex';
+	import { questIndex, loadQuestIndex, freshenIndex } from '$lib/stores/questIndex';
 	import { get } from 'svelte/store';
 	// DEV-205(모듈4): 댓글 섹션 i18n.
 	import { locale, t } from '$lib/stores/locale';
@@ -174,6 +175,15 @@
 		)
 			return;
 		const el = e.currentTarget as HTMLTextAreaElement;
+		evalWiki(el);
+		// 앱을 켜 둔 사이 새로 만든 문서도 뜨게 — `[[` 안이면 목록을 새로 읽고 후보를 다시 만든다.
+		if (inWikiContext(el.value, el.selectionStart ?? 0))
+			freshenIndex()?.then(() => {
+				if (document.activeElement === el) evalWiki(el);
+			});
+	}
+
+	function evalWiki(el: HTMLTextAreaElement) {
 		const caret = el.selectionStart ?? 0;
 		const m = wikiMatch(el.value, caret, get(questIndex));
 		if (!m) {

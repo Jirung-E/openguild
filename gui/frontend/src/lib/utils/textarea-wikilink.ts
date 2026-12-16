@@ -23,6 +23,11 @@ import { wikiRank, byRankThenId } from './wiki-rank';
  *  동일하게 줄바꿈만 배제 + 64자 상한. */
 const BEFORE_CURSOR_WIKI = /\[\[([^[\]\n\r]{0,64})$/;
 
+/** caret 이 아직 닫히지 않은 `[[` 안에 있는지 — 후보가 없어도(새 문서) 참. */
+export function inWikiContext(value: string, caret: number): boolean {
+	return BEFORE_CURSOR_WIKI.test(value.slice(0, caret));
+}
+
 export interface WikiItem {
 	id: string;
 	title: string | null;

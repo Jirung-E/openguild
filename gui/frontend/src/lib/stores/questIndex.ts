@@ -213,6 +213,22 @@ export function refreshIndexForMissing(): void {
 	void loadQuestIndex(true);
 }
 
+/**
+ * BUG: 앱을 켜 둔 채 새 퀘스트를 만들면 자동완성에 뜨지 않았다 — 인덱스는 처음 한 번만 읽고,
+ * 새 문서는 위의 "빨간 링크" 경로로만 다시 읽혔다. 그래서 **`[[` 를 치는 동안** 다시 읽는다.
+ * 키마다 읽지 않게 2초에 한 번까지. 다시 읽으면 Promise 를, 건너뛰면 null 을 돌려준다 —
+ * 호출부는 끝난 뒤 열린 팝업의 후보를 다시 만든다.
+ */
+const FRESHEN_MS = 2_000;
+let lastFreshenAt = 0;
+
+export function freshenIndex(): Promise<void> | null {
+	const now = Date.now();
+	if (now - lastFreshenAt < FRESHEN_MS) return null;
+	lastFreshenAt = now;
+	return loadQuestIndex(true);
+}
+
 // reindex 후 인덱스 갱신 — 새로 추가된 퀘스트가 빨강 표시에서 벗어나도록.
 // 최초 subscribe 의 즉시 호출(값 0)은 건너뛴다.
 let bumpSeen = false;
