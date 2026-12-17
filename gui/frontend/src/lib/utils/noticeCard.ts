@@ -183,7 +183,13 @@ export function stackCards(
 	const matched = matchToasts(toasts, items);
 	// 한 번 토스트로 떴던 줄은 그 토스트의 key 를 계속 쓴다 — 알림함을 연 채 토스트 시간이 다 돼도 카드가
 	// 빠졌다 다시 들어오지 않는다(같은 알림이다).
-	for (const [id, item] of matched) seen.set(item.key, id);
+	// 토스트가 새 줄과 짝지으면 옛 줄은 그 key 를 잊는다 — 같은 글이 잇달아 와 토스트 하나(×N)로 묶이면 지나간 줄이
+	// 모두 그 토스트를 기억해, 맨 아래(최근) 카드를 지우면 바로 위의 같은 글 줄이 그 key 를 물려받아 맨 아래 카드가
+	// 제 자리로 거슬러 올라가고 사이 카드들은 내려와 엇갈렸다(BUG-414).
+	for (const [id, item] of matched) {
+		for (const [k, v] of seen) if (v === id && k !== item.key) seen.delete(k);
+		seen.set(item.key, id);
+	}
 	const shown = toasts.map((t) => cardOfToast(t, matched.get(t.id)));
 	if (!open) return shown;
 	const taken = new Set([...matched.values()].map((i) => i.key));

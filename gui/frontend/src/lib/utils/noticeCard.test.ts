@@ -146,6 +146,21 @@ describe('같은 글이 잇달아 와 토스트 하나(×N)로 묶여도', () =>
 		expect(new Set(keys).size).toBe(3);
 		expect(keys).toContain('toast-1');
 	});
+
+	it('맨 아래 카드를 지우면 남은 카드는 key 가 그대로다 — 위 줄이 지운 카드의 key 를 물려받지 않는다(BUG-414)', () => {
+		const seen = new Map<string, string>();
+		const t = (count: number) =>
+			toast({ id: 'toast-1', plugin: 'p', text: '할 일', message: 'p: 할 일', count });
+		const lines = [0, 1, 2].map((k) =>
+			item({ key: `g${k}`, at: `2026-11-19T12:0${k}:00.000+09:00`, plugin: 'p', text: '할 일' })
+		);
+		for (let n = 1; n <= 3; n++) stackCards([t(n)], lines.slice(0, n).reverse(), false, seen);
+		const before = stackCards([t(3)], [...lines].reverse(), true, seen).map((c) => c.key);
+		expect(before.at(-1)).toBe('toast-1');
+		// 맨 아래(toast-1 · g2)를 지웠다 — 토스트도 줄도 없다.
+		const after = stackCards([], lines.slice(0, 2).reverse(), true, seen).map((c) => c.key);
+		expect(after).toEqual(before.slice(0, -1));
+	});
 });
 
 describe('카드 안의 할 일 — DEV-486', () => {
